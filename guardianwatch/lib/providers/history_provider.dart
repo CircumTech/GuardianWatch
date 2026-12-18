@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/health_record.dart';
 import '../services/api_service.dart';
+import '../services/cloud_consent.dart';
 import '../services/connectivity_service.dart';
 import '../services/local_db_service.dart';
 
@@ -406,7 +407,9 @@ class HistoryProvider extends ChangeNotifier {
     final generation = ++_loadGeneration;
 
     try {
-      final online = await _connectivity.checkNow();
+      final online =
+          await CloudConsent.allows(_currentUserId()) &&
+          await _connectivity.checkNow();
       if (_disposed || generation != _loadGeneration) return;
 
       final page = reset ? 0 : _currentPage + 1;
@@ -472,6 +475,10 @@ class HistoryProvider extends ChangeNotifier {
 
     if (_disposed || generation != _loadGeneration) return;
 
+    if (_currentUserId() != userId ||
+        cloudData.any((r) => r.userId != userId)) {
+      throw StateError('History account mismatch');
+    }
     // Cache cloud records WITHOUT re-enqueueing for sync. Mark them as
     // synced and patch userId if the backend omitted it.
     for (final record in cloudData) {
@@ -489,6 +496,7 @@ class HistoryProvider extends ChangeNotifier {
 
     if (_disposed || generation != _loadGeneration) return;
 
+    if (_currentUserId() != userId) return;
     _applyFilterAndAppend(_filterLocally(cloudData), reset: reset);
 
     _hasMore = cloudData.length == _pageSize;
@@ -518,6 +526,7 @@ class HistoryProvider extends ChangeNotifier {
 
     if (_disposed || generation != _loadGeneration) return;
 
+    if (_currentUserId() != userId) return;
     _applyFilterAndAppend(_filterLocally(localData), reset: reset);
 
     _hasMore = localData.length == _pageSize;

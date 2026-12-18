@@ -1,0 +1,62 @@
+Ref,Value,Footprint,Side,X mm,Y mm,Fit
+U1,ESP32-C3-WROOM-02U,RF_Module:ESP32-C3-WROOM-02U,F,100,93,Review
+U2,BQ24074RGT,Package_DFN_QFN:VQFN-16-1EP_3x3mm_P0.5mm_EP1.6x1.6mm,F,105,107,Review
+U3,TPS63030DSK,Package_SON:WSON-10-1EP_2.5x2.5mm_P0.5mm_EP1.2x2mm,F,94,107,Review
+U4,MAX30205,Package_DFN_QFN:DFN-8-1EP_3x3mm_P0.65mm_EP1.55x2.4mm,B,100,100,Review
+J1,FH12-18S-0.5SH,GW:FH12_18S,B,100,107,Review
+J8,USB4105-GF-A,Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal,F,100,116.9,Review
+J2,AD8232 OUT,GW:Wire3,F,113,92,PCB only
+J3,PPG module,GW:Wire5,F,114,101,PCB only
+J6,Protected cell,GW:Wire3,F,111,109,PCB only
+J9,Active buzzer module,GW:Wire3,F,86,96,PCB only
+J10,Service,GW:Wire3,F,87,106,PCB only
+J4,Power switch,GW:Wire2,F,93,112,PCB only
+L1,1.5uH ASPI-3012S,Inductor_SMD:L_Abracon_ASPI-3012S,F,90,107,Review
+TP1,BL_A,TestPoint:TestPoint_Pad_D1.0mm,B,108,102.6,PCB only
+TP2,BL_K,TestPoint:TestPoint_Pad_D1.0mm,B,105.5,102.6,PCB only
+TP3,TE,GW:Probe05,B,97.6,102.7,PCB only
+TP4,PG_N,TestPoint:TestPoint_Pad_D1.0mm,F,103.5,103,PCB only
+TP5,CHG_N,TestPoint:TestPoint_Pad_D1.0mm,F,98.8,106.2,PCB only
+TP6,VDD318,TestPoint:TestPoint_Pad_D1.0mm,F,97,84,PCB only
+TP7,GND,TestPoint:TestPoint_Pad_D1.0mm,F,100,84,PCB only
+TP8,VSYS,TestPoint:TestPoint_Pad_D1.0mm,F,103,84,PCB only
+R1,10k,Resistor_SMD:R_0402_1005Metric,F,88.6,88.5,Review
+R2,10k,Resistor_SMD:R_0402_1005Metric,F,88.5,96,Review
+R3,10k,Resistor_SMD:R_0402_1005Metric,F,88.5,98,Review
+R4,10k,Resistor_SMD:R_0402_1005Metric,F,111.5,89,Review
+R5,4k7,Resistor_SMD:R_0402_1005Metric,F,111.6,97,Review
+R6,4k7,Resistor_SMD:R_0402_1005Metric,F,111.6,99,Review
+R7,5k1,Resistor_SMD:R_0402_1005Metric,F,98.4,110.8,Review
+R8,5k1,Resistor_SMD:R_0402_1005Metric,F,101.6,110.8,Review
+R9,5k90,Resistor_SMD:R_0402_1005Metric,F,106.5,110.3,Review
+R10,3k24,Resistor_SMD:R_0402_1005Metric,F,102,108.6,Review
+R11,100k,Resistor_SMD:R_0402_1005Metric,F,97,109,Review
+R12,1k,Resistor_SMD:R_0402_1005Metric,F,108.8,84.3,DNP
+R13,10k,Resistor_SMD:R_0402_1005Metric,F,111.6,95,Review
+R14,0R,Resistor_SMD:R_0402_1005Metric,B,94.2,101,Review
+R15,10k,Resistor_SMD:R_0402_1005Metric,F,100,101.5,Review
+C1,10u,Capacitor_SMD:C_0603_1608Metric,F,92,84,Review
+C2,100n,Capacitor_SMD:C_0402_1005Metric,F,94.4,84,Review
+C3,1u,Capacitor_SMD:C_0402_1005Metric,F,88.5,91,Review
+C4,1u,Capacitor_SMD:C_0402_1005Metric,F,104,110.4,Review
+C5,4u7,Capacitor_SMD:C_0603_1608Metric,F,108.5,107,Review
+C6,4u7,Capacitor_SMD:C_0603_1608Metric,F,102,106,Review
+C7,10u,Capacitor_SMD:C_0603_1608Metric,F,94,109.7,Review
+C8,10u,Capacitor_SMD:C_0603_1608Metric,F,94,104.7,Review
+C9,10u,Capacitor_SMD:C_0603_1608Metric,F,94,103,Review
+C10,100n,Capacitor_SMD:C_0402_1005Metric,F,96.8,107,Review
+C11,100n,Capacitor_SMD:C_0402_1005Metric,B,103.2,100,Review
+C12,100n,Capacitor_SMD:C_0402_1005Metric,B,94.5,102.8,Review
+C13,1u,Capacitor_SMD:C_0402_1005Metric,B,92,102.8,Review
+C14,10n,Capacitor_SMD:C_0402_1005Metric,F,111.6,86.5,Review
+R16,536k 0.1%,Resistor_SMD:R_0402_1005Metric,F,96.55,104,Review
+R17,100k 0.1%,Resistor_SMD:R_0402_1005Metric,F,97.95,104,Review
+R18,DNP 1k,Resistor_SMD:R_0603_1608Metric,B,110,99.7,DNP
+Q1,BSS138,Package_TO_SOT_SMD:SOT-23,B,106,99,Review
+R19,10k,Resistor_SMD:R_0402_1005Metric,B,105,96.5,Review
+R20,1M,Resistor_SMD:R_0402_1005Metric,B,107.5,96.5,Review
+D1,TPD1E05U06DPY,Package_SON:Texas_DPY0002A_0.6x1mm_P0.65mm,B,100.8,113.25,Review
+D2,TPD1E05U06DPY,Package_SON:Texas_DPY0002A_0.6x1mm_P0.65mm,B,98.8,113.25,Review
+D3,TPD1E05U06DPY,Package_SON:Texas_DPY0002A_0.6x1mm_P0.65mm,B,98.2,115.8,Review
+D4,TPD1E05U06DPY,Package_SON:Texas_DPY0002A_0.6x1mm_P0.65mm,B,100.4,115.8,Review
+D5,TPD1E05U06DPY,Package_SON:Texas_DPY0002A_0.6x1mm_P0.65mm,B,102.1,116.3,Review

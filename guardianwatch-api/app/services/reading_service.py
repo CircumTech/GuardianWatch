@@ -482,3 +482,12 @@ async def fetch_daily_resting_hr_trend(
 
     days = sorted(by_day.keys())
     return [float(min(by_day[d])) for d in days]
+
+async def count_owned(db: AsyncSession, user_id: str, ids: set[str]) -> int:
+    """Count only rows committed to this account, including retries."""
+    if not ids:
+        return 0
+    result = await db.execute(
+        select(Reading.id).where(Reading.user_id == user_id, Reading.id.in_(ids))
+    )
+    return len(result.all())

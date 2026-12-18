@@ -1,7 +1,8 @@
 #include "data_manager.h"
 #include "w25q64jv.h"
 #include "esp_log.h"
-#include "esp_timer.h"
+#include "esp_check.h"
+#include "esp_random.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include <string.h>
@@ -31,9 +32,9 @@ static uint32_t s_write_addr  = FLASH_BASE_ADDR;
 static uint32_t s_record_count = 0;
 
 /* ------------------------------------------------------------------
- * CRC-16/IBM (a.k.a. ARC), polynomial 0x8005 reflected, init 0xFFFF.
+ * CRC-16/MODBUS, polynomial 0x8005 reflected, init 0xFFFF.
  * ------------------------------------------------------------------ */
-static uint16_t crc16(const uint8_t *data, size_t len)
+uint16_t gw_crc16(const uint8_t *data, size_t len)
 {
     uint16_t crc = 0xFFFF;
     for (size_t i = 0; i < len; i++) {
@@ -56,19 +57,15 @@ esp_err_t data_manager_init(void)
     /* Load or generate device ID */
     size_t len = sizeof(s_device_id);
     esp_err_t err = nvs_get_blob(nvs, "device_id", s_device_id, &len);
-    if (err != ESP_OK || len != sizeof(s_device_id)) {
-        /* Generate a placeholder ID from the 64-bit uptime counter.
-         * Production provisioning will overwrite this via the factory
-         * UART handler. */
-        uint64_t seed = (uint64_t)esp_timer_get_time();
-        for (int i = 0; i < 8; i++) {
-            s_device_id[i] = (uint8_t)(seed >> (i * 8));
-        }
-        nvs_set_blob(nvs, "device_id", s_device_id, sizeof(s_device_id));
-        nvs_commit(nvs);
-        ESP_LOGW(TAG, "Generated placeholder device ID");
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        esp_fill_random(s_device_id, sizeof(s_device_id));
+        err = nvs_set_blob(nvs, "device_id", s_device_id, sizeof(s_device_id));
+        if (err == ESP_OK) err = nvs_commit(nvs);
+    } else if (err == ESP_OK && len != sizeof(s_device_id)) {
+        err = ESP_ERR_INVALID_SIZE;
     }
     nvs_close(nvs);
+    if (err != ESP_OK) return err;
 
     s_write_addr = FLASH_BASE_ADDR;
     s_seq = 0;
@@ -98,7 +95,7 @@ esp_err_t data_manager_push_telemetry(const telemetry_packet_t *p)
         .seq = p->sequence,
         .ts  = p->timestamp_ms,
         .len = (uint16_t)sizeof(*p),
-        .crc = crc16((const uint8_t *)p, sizeof(*p)),
+        .crc = gw_crc16((const uint8_t *)p, sizeof(*p)),
     };
 
     /* Write header */

@@ -22,22 +22,21 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_ADVERTISE" />
+
 
     <!-- Location for older Android Bluetooth scanning -->
     <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION" />
+        android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
 
     <uses-permission
-        android:name="android.permission.ACCESS_COARSE_LOCATION" />
+        android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
 
     <!-- Foreground service -->
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE" />
 
     <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+        android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <!-- Android 13+ notifications -->
     <uses-permission
@@ -50,36 +49,21 @@
     <uses-permission
         android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
 
-    <uses-permission
-        android:name="android.permission.health.WRITE_BODY_TEMPERATURE" />
+
 
 
     <application
-        android:label="guardianwatch"
+        android:label="Guardian Watch"
+        android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
 
         <!-- Flutter Background Service -->
         <service
             android:name="id.flutter.flutter_background_service.BackgroundService"
-            android:foregroundServiceType="health"
+            android:foregroundServiceType="connectedDevice"
             android:exported="false"
             tools:replace="android:exported" />
-
-
-        <!-- Health Connect privacy policy / permission usage activity -->
-        <activity-alias
-            android:name="ViewPermissionUsageActivity"
-            android:exported="true"
-            android:targetActivity=".MainActivity"
-            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
-
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
-                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
-            </intent-filter>
-
-        </activity-alias>
 
 
         <!-- Main Flutter Activity -->
@@ -116,6 +100,23 @@
 
         </activity>
 
+        <!-- Health Connect privacy policy / permission usage activity -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+
+        </activity-alias>
+
+
+
+
 
         <!-- Flutter embedding -->
         <meta-data
@@ -127,6 +128,7 @@
 
     <!-- Required for Flutter text processing -->
     <queries>
+        <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />

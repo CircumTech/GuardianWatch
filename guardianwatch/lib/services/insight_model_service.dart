@@ -10,7 +10,7 @@
 // Rules enforced:
 //   No output field is named "probability".
 //   No method name claims a diagnosis.
-//   The validated TFLite AFib model is used when its tensor contract
+//   The experimental TFLite AFib model is used when its tensor contract
 //    can be resolved from the interpreter. The engineering RR-
 //    irregularity heuristic remains as a fallback so the app still
 //    produces an indicator if the model asset is missing.
@@ -19,7 +19,7 @@
 //
 // AFib MODEL
 // ----------
-// The asset `assets/models/afib_detection.tflite` is treated as validated.
+// The asset `assets/models/afib_detection.tflite` is unvalidated and disabled in the app.
 // Inference expects:
 //   Input:  a single ECG window, normalized per-window (z-score)
 //   Output: either a softmax [normal, afib] vector, or a single sigmoid
@@ -513,7 +513,7 @@ class InsightModelService {
   // Rhythm irregularity indicator (AFib research path)
   //
   // Pipeline:
-  //   1. If the validated TFLite model is available → use it.
+  //   1. If the experimental TFLite model is available → use it.
   //   2. Otherwise it fall back to the engineering RR-irregularity heuristic.
   //
   // Returns an ENGINEERING IRREGULARITY INDICATOR.
@@ -564,7 +564,7 @@ class InsightModelService {
   // TFLite inference
   // ══════════════════════════════════════════════════════════════════════════
 
-  /// Runs the validated AFib TFLite model against a single ECG window.
+  /// Runs the experimental AFib TFLite model against a single ECG window.
   ///
   /// Returns null if the model contract cannot be satisfied or inference
   /// fails — in which case the caller falls back to the heuristic.
@@ -1010,61 +1010,39 @@ class InsightModelService {
   // ══════════════════════════════════════════════════════════════════════════
 
   FatigueResult computeHeartRateElevationIndicator({double? sleepHours}) {
-    if (_heartRateHistory.length < 7) {
+    // This screen receives optical pulse observations, not resting or
+    // sleep-labelled samples. Compare disjoint five-minute blocks.
+    final end = DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    final bins = List.generate(10, (_) => <int>[]);
+    for (final point in _heartRateHistory.reversed) {
+      final age = end - point.timestamp.millisecondsSinceEpoch ~/ 60000;
+      if (age > 10) break;
+      if (age >= 1) bins[age - 1].add(point.value);
+    }
+    if (bins.any((b) => b.length < 10)) {
       return const FatigueResult(
         fatigueScore: 0,
         readiness: 'Need more data',
-        restingHrTrend: 'Collect more resting-heart-rate observations',
-        recommendation:
-            'Continue wearing Guardian Watch regularly so a personal trend '
-            'can be established.',
+        restingHrTrend: '',
+        recommendation: 'Collect ten complete minutes of pulse readings.',
       );
     }
-
-    final latest = _heartRateHistory.last;
-    final recentCount = math.min(7, _heartRateHistory.length);
-    final baselineWindow = _heartRateHistory.sublist(
-      _heartRateHistory.length - recentCount,
-    );
-
-    final baseline =
-        baselineWindow
-            .map((observation) => observation.value.toDouble())
-            .reduce((a, b) => a + b) /
-        baselineWindow.length;
-
-    final hrIncrease = baseline > 0
-        ? ((latest.value - baseline) / baseline) * 100
-        : 0.0;
-
-    var fatigueScore = (hrIncrease * 5).clamp(0.0, 100.0).toDouble();
-
-    if (sleepHours != null && sleepHours.isFinite) {
-      final sleepAdjustment = math.max(0.0, (7 - sleepHours) * 10);
-      fatigueScore = (fatigueScore + sleepAdjustment)
-          .clamp(0.0, 100.0)
-          .toDouble();
+    int median(List<int> values) {
+      values.sort();
+      return ((values[(values.length - 1) ~/ 2] + values[values.length ~/ 2]) /
+              2)
+          .round();
     }
 
-    final readiness = fatigueScore < 30
-        ? 'High'
-        : fatigueScore < 60
-        ? 'Moderate'
-        : 'Low';
-
-    final recommendation = fatigueScore < 30
-        ? 'Your recent heart-rate trend does not indicate a large fatigue '
-              'signal. Continue your normal recovery routine.'
-        : fatigueScore < 60
-        ? 'Consider moderate activity and prioritize recovery.'
-        : 'Prioritize recovery and monitor how you feel before '
-              'strenuous exercise.';
-
+    final values = bins.map(median).toList();
+    final first = median(values.sublist(5));
+    final second = median(values.sublist(0, 5));
     return FatigueResult(
-      fatigueScore: fatigueScore,
-      readiness: readiness,
-      restingHrTrend: '${baseline.round()} → ${latest.value} bpm',
-      recommendation: recommendation,
+      fatigueScore: 0,
+      readiness: 'Unassessed',
+      restingHrTrend: '$first → $second bpm',
+      recommendation:
+          'Activity, watch fit and movement can change the readings.',
     );
   }
 

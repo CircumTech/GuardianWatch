@@ -415,7 +415,9 @@ class _EcgDetailScreenState extends State<EcgDetailScreen>
     final colorScheme = Theme.of(context).colorScheme;
 
     final canAnalyze =
-        _buffer.length >= _minSamplesForAnalysis && !_isAnalyzing;
+        context.read<InsightProvider>().modelsReady &&
+        _buffer.length >= _minSamplesForAnalysis &&
+        !_isAnalyzing;
 
     return Scaffold(
       appBar: AppBar(
@@ -972,7 +974,7 @@ class _EcgDetailScreenState extends State<EcgDetailScreen>
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.auto_awesome_outlined),
-            label: Text(_isAnalyzing ? 'Analyzing...' : 'Screen Rhythm'),
+            label: Text(_isAnalyzing ? 'Analyzing...' : 'Analysis unavailable'),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(

@@ -31,6 +31,7 @@ class SensorDataIn(BaseModel):
     """
 
     id: str | None = None
+    user_id: str | None = None
 
     heart_rate: int | None = Field(default=None, ge=_HR_MIN, le=_HR_MAX)
     spo2: int | None = Field(default=None, ge=_SPO2_MIN, le=_SPO2_MAX)
@@ -91,6 +92,7 @@ class ReadingsUploadRequest(BaseModel):
 
 class ReadingsUploadResponse(BaseModel):
     accepted: int
+    acknowledged: int = 0
 
 
 class HealthRecordOut(BaseModel):

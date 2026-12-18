@@ -93,7 +93,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
 
-      final healthOptIn = prefs.getBool(AppConstants.keyHealthOptIn) ?? false;
+      final healthOptIn =
+          prefs.getBool(HealthExportService.consentKey) ?? false;
       final hrAlert =
           prefs.getInt(AppConstants.keyAlertHrHigh) ??
           AppConstants.defaultHrHigh;
@@ -366,7 +367,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       final prefs = await SharedPreferences.getInstance();
 
       // Remove only the settings owned by this screen. Never prefs.clear().
-      await prefs.remove(AppConstants.keyHealthOptIn);
+      await prefs.remove(HealthExportService.consentKey);
       await prefs.remove(AppConstants.keyAlertHrHigh);
       await prefs.remove(AppConstants.keyAlertSpo2Low);
       await prefs.remove(AppConstants.keyThemeMode);
@@ -605,9 +606,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
-          Navigator.of(
-            context,
-          ).push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
+          Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const ProfileScreen()));
         },
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -795,7 +795,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             style: TextStyle(fontWeight: FontWeight.w500, color: cs.onSurface),
           ),
           subtitle: Text(
-            'Export Guardian heart rate, SpO₂ and temperature readings.',
+            'Export pulse and available oxygen readings. Internal temperature stays on this phone.',
             style: TextStyle(
               fontSize: 12,
               color: cs.onSurface.withValues(alpha: 0.50),

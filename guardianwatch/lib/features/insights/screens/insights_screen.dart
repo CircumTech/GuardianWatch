@@ -23,6 +23,8 @@
 // clinical validation is complete.
 //
 
+import 'pattern_view.dart';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -296,26 +298,46 @@ class _InsightsScreenState extends State<InsightsScreen>
     final cs = Theme.of(context).colorScheme;
     final busy = _isPurchasing || _isRestoring;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Health Insights'),
-        elevation: 0,
-        backgroundColor: cs.surface,
-        surfaceTintColor: cs.surface,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Generate insights',
-            onPressed: provider.isGenerating || busy ? null : _generateInsights,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'My pattern'),
+              Tab(text: 'Reports'),
+            ],
           ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _loadInsights,
-        color: cs.primary,
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: _buildBody(provider, cs),
+          title: const Text('Health insights'),
+          elevation: 0,
+          backgroundColor: cs.surface,
+          surfaceTintColor: cs.surface,
+        ),
+        body: TabBarView(
+          children: [
+            const PatternView(),
+            Column(
+              children: [
+                TextButton.icon(
+                  onPressed: provider.isGenerating || busy
+                      ? null
+                      : _generateInsights,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Generate report'),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _loadInsights,
+                    color: cs.primary,
+                    child: FadeTransition(
+                      opacity: _fadeAnimation,
+                      child: _buildBody(provider, cs),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -471,24 +493,12 @@ class _InsightsScreenState extends State<InsightsScreen>
             const SizedBox(height: 12),
 
             const _InsightAvailabilityRow(
-              title: 'Stress & recovery report',
+              title: 'Personal pattern',
               premium: false,
             ),
             const _InsightAvailabilityRow(
-              title: 'Temperature deviation trend',
+              title: 'Ten-minute pulse comparison',
               premium: false,
-            ),
-            const _InsightAvailabilityRow(
-              title: 'Heart-rate elevation indicator',
-              premium: false,
-            ),
-            const _InsightAvailabilityRow(
-              title: 'Overnight oxygen trend',
-              premium: true,
-            ),
-            const _InsightAvailabilityRow(
-              title: 'Rhythm irregularity indicator',
-              premium: true,
             ),
           ],
         ),
@@ -966,9 +976,7 @@ class _PremiumBanner extends StatelessWidget {
           const SizedBox(height: 10),
 
           Text(
-            'Unlock overnight oxygen trends, rhythm irregularity '
-            'indicators, and expanded wellness analysis. These are '
-            'engineering indicators — not medical diagnoses.',
+            'Premium reports require a supported watch and service. This board does not support rhythm or overnight oxygen analysis.',
             style: TextStyle(
               fontSize: 14,
               height: 1.5,
@@ -978,9 +986,9 @@ class _PremiumBanner extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          const _PremiumFeatureRow(text: 'Overnight oxygen trend'),
-          const _PremiumFeatureRow(text: 'Rhythm irregularity indicator'),
-          const _PremiumFeatureRow(text: 'Expanded wellness analysis'),
+          const _PremiumFeatureRow(
+            text: 'Check device compatibility before purchasing',
+          ),
 
           const SizedBox(height: 16),
 
