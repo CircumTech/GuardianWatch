@@ -1,0 +1,195 @@
+# FreeCAD 1.0 / Guardian Watch. Run from the unpacked project directory.
+import FreeCAD as A, Part as P, FreeCADGui as G, MeshPart
+import math,os,csv,json,sys,traceback
+from math import sin,cos,pi
+from pathlib import Path
+V=A.Vector
+base=Path(os.getenv('GW_DIR') or os.path.dirname(__file__)).resolve()
+D=A.newDocument('GuardianWatch05')
+# Nominal millimetres. USB opening at 9 o'clock. Z zero is rear cover.
+R=23.5
+inner=20.45
+bar=26.5
+pinz=6.4
+pcb=9.0
+cell=(22,23,3.2)
+font='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+colors={'onyx':'1b2835','rim':'415262','steel':'b5c6d0','titanium':'778796','teal':'087b79','band':'12434b','black':'09121a','glass':'93cce5','lcd':'04121b','white':'ebf7ff','mint':'39f5c7','coral':'ff7044','gold':'e7a63b','pcb':'126459','copper':'b95b1b','ice':'8fbbd0','ceramic':'f4efe1'}
+density={'PA12':1.02,'TPU':1.15,'Steel':7.85,'PC':1.2,'Mineral':2.5,'FR4':1.85,'Glass':2.5,'Foam':.5,'Silicone':1.10}
+groups={};items=[];mesh=[]
+def col(c):return tuple(int(colors[c][i:i+2],16)/255 for i in (0,2,4))
+def cyl(r,h,z,x=0,y=0):return P.makeCylinder(r,h,V(x,y,z))
+def tube(ro,ri,h,z):return cyl(ro,h,z).cut(cyl(ri,h+2,z-1))
+def box(x,y,z,w,l,h,r=0):
+ a=P.makeBox(w,l,h,V(x-w/2,y-l/2,z))
+ if r:a=a.makeFillet(r,[e for e in a.Edges if e.BoundBox.ZLength>h*.99])
+ return a
+def xb(x,y,z,l,r):return P.makeCylinder(r,l,V(x,y,z),V(1,0,0))
+def rot(a,deg):a.rotate(V(),V(0,0,1),deg);return a
+def roll(a,r):return a.makeFillet(r,a.Edges)
+def comp(shapes):return P.Compound(shapes)
+def add(g,n,s,c,m='Assembly',mass=None,off=0,pr=False):
+ if not s.isValid() or not s.Solids or s.Volume<=0:raise ValueError(n)
+ if g not in groups:
+  t=D.addObject('App::DocumentObjectGroup','Group');t.Label=g;groups[g]=t
+ a=D.addObject('Part::Feature','GWPart');a.Label=n;a.Shape=s;groups[g].addObject(a)
+ a.ViewObject.ShapeColor=col(c);a.ViewObject.DisplayMode='Shaded';a.ViewObject.Deviation=.12
+ if c=='glass':a.ViewObject.Transparency=84
+ if mass==None:mass=s.Volume*density[m]/1000
+ for k,v in [('Stock',m),('Estimate_g',str(round(mass,4))),('Explode_mm',str(off))]:a.addProperty('App::PropertyString',k,'Guardian');setattr(a,k,v)
+ items.append((a,s,g,n,c,m,mass,off))
+ mm=MeshPart.meshFromShape(Shape=s,LinearDeflection=.035,AngularDeflection=.16,Relative=False)
+ vs,fs=mm.Topology;mesh.append([n,c,off,[list(v) for v in vs],fs])
+ if pr:mm.write(str(base/'Print'/(n+'.stl')))
+ return a
+H='01  |  PA12 housing';B='02  |  Band and clasp';S='03  |  Rear optics';E='04  |  Energy and RF';K='05  |  Controller';F='06  |  Display';T='07  |  Dial artwork'
+# Housing, flex clearance, rear screws and port
+body=roll(cyl(R,14.1,1.6),.7).cut(cyl(inner,17,1))
+for sign in (-1,1):
+ for j in (-1,1):
+  ear=roll(box(j*12.3,sign*23.35,3.2,4,12.7,6.4,1.45),.55)
+  body=body.fuse(ear.cut(xb(j*12.3-3,sign*bar,pinz,6,.64)))
+body=body.cut(cyl(inner,16,1))
+# ring-like stops above the PCB, interrupted at cable and device edges
+rear=roll(cyl(R,1.6,0),.45)
+for a in [40,140,220,320]:
+ x,y=21.9*cos(a*pi/180),21.9*sin(a*pi/180)
+ body=body.cut(cyl(.61,5.6,1.5,x,y))
+ rear=rear.cut(cyl(.81,3,-1,x,y)).cut(cyl(1.32,1.15,-.4,x,y))
+ screw=cyl(1.18,.6,.1,x,y).fuse(cyl(.59,4.8,.7,x,y)).cut(box(x,y,0,1.65,.32,.38))
+ add(H,'M1.4 screw '+str(a),screw,'steel','Steel',off=-28)
+ # corner post support
+ post=rot(box(19.3,0,1.55,1.45,2.8,7.45,.35),a)
+ rear=rear.fuse(post)
+ body=body.fuse(rot(box(19.95,0,10,1.6,2.8,.72,.28),a))
+def slot(x,y,z,l,w,h):
+ sh=box(x,y,z-h/2,l,w,h)
+ return sh.makeFillet(h/2-.01,[e for e in sh.Edges if e.BoundBox.XLength>l*.99])
+body=body.cut(slot(-22,0,7.4,10,12.6,5.7))
+body=body.cut(slot(22,0,7.25,10,7.6,3.45))
+# controlled adhesive land under cover glass
+body=body.fuse(tube(23.15,19.15,.47,15.7))
+body=body.fuse(tube(23,20.37,.8,16.17)).removeSplitter()
+add(H,'Midcase',body,'onyx','PA12',pr=True)
+add(H,'Bezel',tube(22.88,20.38,.23,16.97),'rim','PA12',off=32,pr=True)
+add(H,'Teal chapter ring',tube(20.94,20.48,.07,17.2),'teal','PC',off=32)
+add(H,'Crown guard',slot(21.72,0,7.25,2.72,7.36,3.24).cut(slot(21.72,0,7.25,4,5.9,2.42)),'rim','PA12',pr=True)
+add(H,'Slide cap',roll(box(23.36,1,6.25,2.5,3.25,2),.37),'coral','PA12',pr=True)
+add(H,'J4 switch envelope',box(18.52,0,5.7,3.35,6.9,3,.25),'black','Switch',.3)
+add(H,'Slide actuator',box(21.13,1,6.62,1.87,1.32,1.25),'steel','PC')
+# optical stack
+px=-12.45
+rear=rear.cut(cyl(4.5,4,-1,px,0))
+add(H,'Backplate',rear,'rim','PA12',off=-22,pr=True)
+add(S,'Sensor window',cyl(4.4,.75,-.15,px),'glass','Mineral',off=-22)
+add(S,'Optical seal',cyl(4.38,1.28,.6,px).cut(box(px,0,.5,6.4,3.6,2,.55)),'black','Silicone',off=-20,pr=True)
+add(S,'PPG electronics',box(px,0,2.45,8.2,10,.7,.8),'pcb','FR4',off=-17)
+add(S,'MAX30101 envelope',box(px,0,.8,5.6,3.3,1.65,.25),'black','Optics',.12,-17)
+for i,c in enumerate(['mint','coral','white']):add(S,'Emitter '+c,cyl(.42,.11,.69,px-1.5+i*1.5),'%s'%c,'Optics',0,-17)
+add(S,'PPG support',box(px,0,1.6,8,9.8,.85,.7).cut(cyl(4.47,2,1,px)),'onyx','Foam',off=-17)
+add(E,'Protected pouch allowance',roll(box(3.45,0,1.96,*cell,1.5),.5),'titanium','Cell',6.2,-12)
+add(E,'Pack adhesive',box(3.45,0,1.6,19,20,.36,1),'black','Foam',off=-12)
+add(E,'Pack tab insulation',box(3.45,11.91,2.3,14,.8,2.35,.25),'gold','PC',off=-12)
+add(E,'Piezo with driver allowance',cyl(3,2.8,1.61,0,-15.52),'black','Buzzer',.42,-11)
+add(E,'Antenna reservation',box(0,16.25,3,17,1,4,.3),'gold','RF',.35,-8)
+# bottom-facing PCB, 90 degree orientation
+board=cyl(20,1,pcb)
+for xx in [13.795,17.975]:
+ for yy in [-4.32,4.32]:board=board.cut(box(-xx,yy,8,1.7,.75,4,.35))
+for yy in [-2.89,2.89]:board=board.cut(cyl(.325,3,8,-14.295,yy))
+add(K,'PCB 40 mm',board,'pcb','FR4')
+for row in csv.DictReader(open(base/'KiCad/BOM.csv')):
+ r=row['Ref'];x=100-float(row['Y mm']);y=float(row['X mm'])-100
+ if row['Fit']!='Review' or r in ('J8','J1'):continue
+ w,l,h,m={'U1':(15,18,3.25,1.65),'U2':(3,3,.9,.05),'U3':(2.5,2.5,.8,.04),'U4':(3,3,.8,.045),'L1':(3,3,1.2,.09),'Q1':(2.9,1.4,1,.01)}.get(r,(.5,1,.48,.002))
+ if '0603' in row['Footprint']:w,l,h,m=.8,1.6,.8,.006
+ coords=[q.split() for q in open(base/'pads.txt') if q.split()[6]==r]
+ if r[0] in 'RCD' and len(coords)==2 and coords[0][2]!=coords[1][2]:w,l=l,w
+ add(K,r+'  '+row['Value'],box(x,y,10 if row['Side']=='B' else 9-h,w,l,h,min(w,l)*.09),'steel' if r=='U1' else 'ceramic' if r[0]=='C' else 'black','Package',m)
+add(K,'J8 USB shell',slot(-16.69,0,7.4,7.76,8.96,3.2).cut(slot(-17.5,0,7.4,7,8.3,2.6)),'steel','Steel',.55)
+add(K,'Type C tongue',box(-17,0,7.1,5.96,6.55,.6,.2),'black','PC')
+add(K,'J1 Hirose body',box(-7,0,10,6.2,14.1,2,.3),'ceramic','Connector',.26)
+add(K,'Lock bar',box(-9.6,0,12,.85,11.2,.17,.15),'black','PC')
+# contacts on wire ports
+for q in open(base/'pads.txt'):
+ n,u,v,w,h,l,r,k=q.split()
+ if r in ['J2','J3','J4','J6','J9','J10'] or r.startswith('TP'):
+  add(K,r+' pad '+k,box(-float(v),float(u),10 if l=='1' else 8.98,float(h),float(w),.02,.08),'gold','Pad',0)
+# Display stack and two reverse bends (concept tail route)
+disp=cyl(17.8,1.56,13.7).fuse(box(-17.3,0,13.7,5.28,9.7,1.56,.55)).removeSplitter()
+add(F,'Winstar panel envelope',disp,'black','LCD',3.15,14)
+add(F,'Display bond',tube(17.55,16.4,.7,15.26),'black','Foam',off=14)
+add(F,'Active display',cyl(16.2,.08,15.26),'lcd','Dial',0,14)
+add(F,'Crystal',cyl(20.12,.85,16.26),'glass','Glass',off=26)
+add(F,'Crystal tape',tube(20,19.22,.09,16.17),'black','Foam',off=26)
+add(F,'Window spacer',tube(18.85,16.5,.3,15.96),'black','Foam',off=26)
+def bend(x,z,r,sign):
+ a=P.makeCylinder(r+.06,9.5,V(x,-4.75,z),V(0,1,0)).cut(P.makeCylinder(r-.06,11,V(x,-5.5,z),V(0,1,0)))
+ return a.common(box(x+sign,0,z-2,2,11,4))
+tail=box(-14.28,0,13.39,10.44,9.5,.12).fuse(bend(-9.06,12.95,.5,1)).fuse(box(-13.78,0,12.39,9.44,9.5,.12)).fuse(bend(-18.5,11.55,.9,-1)).fuse(box(-14.3,0,10.59,8.4,9.5,.12)).removeSplitter()
+add(F,'Proposed flex fold',tail,'copper','Flex',.15,9)
+# 20 mm pin-and-tuck band
+for sign,length in [(1,74),(-1,118)]:
+ sh=box(0,bar+length/2,5.15,20 if sign>0 else 15.2,length,2.5,4.4)
+ if sign<0:
+  pts=[V(x,bar+y,5.15) for x,y in [(-10,0),(10,0),(10,4),(7.6,19),(-7.6,19),(-10,4),(-10,0)]]
+  sh=sh.fuse(P.Face(P.makePolygon(pts)).extrude(V(0,0,2.5))).removeSplitter()
+ sh=roll(sh,.55).fuse(xb(-10,bar,pinz,20,2.47)).cut(xb(-11,bar,pinz,22,1.02))
+ if sign<0:
+  for i in range(14):sh=sh.cut(cyl(1.48,5,4,0,bar+30+5.95*i))
+ else:
+  sh=sh.cut(box(0,bar+48,4,16.6,4.4,5,1.8)).cut(cyl(1.2,5,4,0,bar+63))
+  add(B,'Clasp stud',cyl(1.12,4.9,4.6,0,bar+63).fuse(cyl(2.32,.55,4.6,0,bar+63)).fuse(roll(cyl(1.98,1.1,9.5,0,bar+63),.4)),'steel','Steel')
+ if sign<0:rot(sh,180)
+ add(B,'Short_band' if sign>0 else 'Long_band',sh.removeSplitter(),'band','TPU',pr=True)
+ add(B,'Spring bar '+str(sign),xb(-10.1,sign*bar,pinz,20.2,.9).fuse(xb(-11.6,sign*bar,pinz,23.2,.5)),'steel','Bar',.62)
+# original sport dial
+for i in range(60):
+ t=rot(box(0,14.96,15.34,.31 if i%5==0 else .14,1.24 if i%5==0 else .54,.038),6*i)
+ if i%5==0:add(T,'Index '+str(i),t,'mint' if i%15==0 else 'ice','Virtual',0,14)
+ else:add(T,'Minute '+str(i),t,'rim','Virtual',0,14)
+def label(n,x,y,height,clr):
+ if not os.path.exists(font):
+  for path in ['C:/Windows/Fonts/arialbd.ttf','/System/Library/Fonts/Supplemental/Arial Bold.ttf','/usr/share/fonts/TTF/DejaVuSans-Bold.ttf']:
+   if os.path.exists(path):break
+  else:return
+ else:path=font
+ wires=P.makeWireString(n,os.path.dirname(path)+'/',os.path.basename(path),height)
+ faces=[P.makeFace(ww,'Part::FaceMakerBullseye').extrude(V(0,0,.04)) for ww in wires if ww]
+ pass
+ if not faces:return
+ s=comp(faces);bb=s.BoundBox
+ s.scale(height/bb.YLength);s.translate(V(x-s.BoundBox.Center.x,y-s.BoundBox.Center.y,15.341))
+ add(T,'Pixels '+n,s,clr,'Virtual',0,14)
+label('GUARDIAN',0,9.8,1.56,'mint')
+label('10:08',0,2.4,5.85,'white')
+label('FRI  18',0,-3.1,1.65,'ice')
+label('72',1.45,-9,2.45,'white')
+heart=[]
+for i in range(65):
+ t=2*pi*i/64;heart.append(V(-3.15+1.36*sin(t)**3,-8.75+.088*(13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)),15.34))
+heart[-1]=heart[0]
+add(T,'Pulse',P.Face(P.makePolygon(heart)).extrude(V(0,0,.04)),'coral','Virtual',0,14)
+D.recompute()
+json.dump(mesh,open(base/'geometry.json','w'))
+print('items',len(items),'mass',sum(i[6] for i in items),flush=True)
+with open(base/'Mass.csv','w') as fp:
+ w=csv.writer(fp);w.writerow(['Group','Part','Material or allowance','Volume mm3','Mass g'])
+ for a,s,g,n,c,m,wt,o in items:
+  if m!='Virtual':w.writerow([g,n,m,round(s.Volume,3),round(wt,4)])
+issues=[];pairs=0
+for j,(a,s,g,n,c,m,wt,o) in enumerate(items):
+ if m=='Virtual':continue
+ for b,t,gg,nn,cc,mm,ww,oo in items[:j]:
+  if mm=='Virtual' or not s.BoundBox.intersect(t.BoundBox):continue
+  pairs+=1;v=s.common(t).Volume
+  if v>0.0001:issues.append([n,nn,round(v,5)])
+print('issues',issues,flush=True)
+json.dump([pairs,issues],open(base/'check.json','w'))
+if G.activeDocument():
+ G.activeDocument().activeView().viewAxonometric();G.activeDocument().activeView().fitAll()
+D.saveAs(str(base/'GuardianWatch.FCStd'))
+P.Compound([z.Shape for z in [a for a,s,g,n,c,m,wt,o in items if m!='Virtual']]).exportStep(str(base/'GuardianWatch.step'))
+for a,s,g,n,c,m,wt,o in items:a.Placement=A.Placement(V(0,0,o),A.Rotation()).multiply(a.Placement)
+D.recompute();G.activeDocument().activeView().fitAll();D.saveAs(str(base/'Exploded.FCStd'))
+print('COMPLETE',flush=True)

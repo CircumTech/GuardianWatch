@@ -1,0 +1,113 @@
+Group,Part,Material or allowance,Volume mm3,Mass g
+01  |  PA12 housing,M1.4 screw 40,Steel,7.726,0.0606
+01  |  PA12 housing,M1.4 screw 140,Steel,7.726,0.0606
+01  |  PA12 housing,M1.4 screw 220,Steel,7.726,0.0606
+01  |  PA12 housing,M1.4 screw 320,Steel,7.726,0.0606
+01  |  PA12 housing,Midcase,PA12,7095.415,7.2373
+01  |  PA12 housing,Bezel,PA12,78.146,0.0797
+01  |  PA12 housing,Teal chapter ring,PC,4.19,0.005
+01  |  PA12 housing,Crown guard,PA12,23.336,0.0238
+01  |  PA12 housing,Slide cap,PA12,15.407,0.0157
+01  |  PA12 housing,J4 switch envelope,Switch,69.184,0.3
+01  |  PA12 housing,Slide actuator,PC,3.086,0.0037
+01  |  PA12 housing,Backplate,PA12,2754.984,2.8101
+03  |  Rear optics,Sensor window,Mineral,45.616,0.114
+03  |  Rear optics,Optical seal,Silicone,47.986,0.0528
+03  |  Rear optics,PPG electronics,FR4,57.015,0.1055
+03  |  Rear optics,MAX30101 envelope,Optics,30.403,0.12
+03  |  Rear optics,Emitter mint,Optics,0.061,0
+03  |  Rear optics,Emitter coral,Optics,0.061,0
+03  |  Rear optics,Emitter white,Optics,0.061,0
+03  |  Rear optics,PPG support,Foam,15.075,0.0075
+04  |  Energy and RF,Protected pouch allowance,Cell,1603.714,6.2
+04  |  Energy and RF,Pack adhesive,Foam,136.491,0.0682
+04  |  Energy and RF,Pack tab insulation,PC,26.194,0.0314
+04  |  Energy and RF,Piezo with driver allowance,Buzzer,79.168,0.42
+04  |  Energy and RF,Antenna reservation,RF,67.691,0.35
+05  |  Controller,PCB 40 mm,FR4,1251.294,2.3149
+05  |  Controller,U1  ESP32-C3-WROOM-02U,Package,872.416,1.65
+05  |  Controller,U2  BQ24074RGT,Package,8.044,0.05
+05  |  Controller,U3  TPS63030DSK,Package,4.965,0.04
+05  |  Controller,U4  MAX30205,Package,7.15,0.045
+05  |  Controller,L1  1.5uH ASPI-3012S,Package,10.725,0.09
+05  |  Controller,R1  10k,Package,0.239,0.002
+05  |  Controller,R2  10k,Package,0.239,0.002
+05  |  Controller,R3  10k,Package,0.239,0.002
+05  |  Controller,R4  10k,Package,0.239,0.002
+05  |  Controller,R5  4k7,Package,0.239,0.002
+05  |  Controller,R6  4k7,Package,0.239,0.002
+05  |  Controller,R7  5k1,Package,0.239,0.002
+05  |  Controller,R8  5k1,Package,0.239,0.002
+05  |  Controller,R9  5k90,Package,0.239,0.002
+05  |  Controller,R10  3k24,Package,0.239,0.002
+05  |  Controller,R11  100k,Package,0.239,0.002
+05  |  Controller,R13  10k,Package,0.239,0.002
+05  |  Controller,R14  0R,Package,0.239,0.002
+05  |  Controller,R15  10k,Package,0.239,0.002
+05  |  Controller,C1  10u,Package,1.02,0.006
+05  |  Controller,C2  100n,Package,0.239,0.002
+05  |  Controller,C3  1u,Package,0.239,0.002
+05  |  Controller,C4  1u,Package,0.239,0.002
+05  |  Controller,C5  4u7,Package,1.02,0.006
+05  |  Controller,C6  4u7,Package,1.02,0.006
+05  |  Controller,C7  10u,Package,1.02,0.006
+05  |  Controller,C8  10u,Package,1.02,0.006
+05  |  Controller,C9  10u,Package,1.02,0.006
+05  |  Controller,C10  100n,Package,0.239,0.002
+05  |  Controller,C11  100n,Package,0.239,0.002
+05  |  Controller,C12  100n,Package,0.239,0.002
+05  |  Controller,C13  1u,Package,0.239,0.002
+05  |  Controller,C14  10n,Package,0.239,0.002
+05  |  Controller,R16  536k 0.1%,Package,0.239,0.002
+05  |  Controller,R17  100k 0.1%,Package,0.239,0.002
+05  |  Controller,Q1  BSS138,Package,4.046,0.01
+05  |  Controller,R19  10k,Package,0.239,0.002
+05  |  Controller,R20  1M,Package,0.239,0.002
+05  |  Controller,D1  TPD1E05U06DPY,Package,0.239,0.002
+05  |  Controller,D2  TPD1E05U06DPY,Package,0.239,0.002
+05  |  Controller,D3  TPD1E05U06DPY,Package,0.239,0.002
+05  |  Controller,D4  TPD1E05U06DPY,Package,0.239,0.002
+05  |  Controller,D5  TPD1E05U06DPY,Package,0.239,0.002
+05  |  Controller,J8 USB shell,Steel,73.259,0.55
+05  |  Controller,Type C tongue,PC,23.402,0.0281
+05  |  Controller,J1 Hirose body,Connector,174.685,0.26
+05  |  Controller,Lock bar,PC,1.615,0.0019
+05  |  Controller,J2 pad 3,Pad,0.032,0
+05  |  Controller,J2 pad 2,Pad,0.032,0
+05  |  Controller,J2 pad 1,Pad,0.032,0
+05  |  Controller,J3 pad 5,Pad,0.032,0
+05  |  Controller,J3 pad 4,Pad,0.032,0
+05  |  Controller,J3 pad 3,Pad,0.032,0
+05  |  Controller,J3 pad 2,Pad,0.032,0
+05  |  Controller,J3 pad 1,Pad,0.032,0
+05  |  Controller,J6 pad 3,Pad,0.032,0
+05  |  Controller,J6 pad 2,Pad,0.032,0
+05  |  Controller,J6 pad 1,Pad,0.032,0
+05  |  Controller,J9 pad 3,Pad,0.032,0
+05  |  Controller,J9 pad 2,Pad,0.032,0
+05  |  Controller,J9 pad 1,Pad,0.032,0
+05  |  Controller,J10 pad 3,Pad,0.032,0
+05  |  Controller,J10 pad 2,Pad,0.032,0
+05  |  Controller,J10 pad 1,Pad,0.032,0
+05  |  Controller,J4 pad 2,Pad,0.032,0
+05  |  Controller,J4 pad 1,Pad,0.032,0
+05  |  Controller,TP1 pad 1,Pad,0.02,0
+05  |  Controller,TP2 pad 1,Pad,0.02,0
+05  |  Controller,TP3 pad 1,Pad,0.005,0
+05  |  Controller,TP4 pad 1,Pad,0.02,0
+05  |  Controller,TP5 pad 1,Pad,0.02,0
+05  |  Controller,TP6 pad 1,Pad,0.02,0
+05  |  Controller,TP7 pad 1,Pad,0.02,0
+05  |  Controller,TP8 pad 1,Pad,0.02,0
+06  |  Display,Winstar panel envelope,LCD,1588.347,3.15
+06  |  Display,Display bond,Foam,85.859,0.0429
+06  |  Display,Active display,Dial,65.958,0
+06  |  Display,Crystal,Glass,1080.998,2.7025
+06  |  Display,Crystal tape,Foam,8.65,0.0043
+06  |  Display,Window spacer,Foam,78.294,0.0391
+06  |  Display,Proposed flex fold,Flex,37.253,0.15
+02  |  Band and clasp,Clasp stud,Steel,39.175,0.3075
+02  |  Band and clasp,Short_band,TPU,3669.818,4.2203
+02  |  Band and clasp,Spring bar 1,Bar,53.759,0.62
+02  |  Band and clasp,Long_band,TPU,4528.782,5.2081
+02  |  Band and clasp,Spring bar -1,Bar,53.759,0.62

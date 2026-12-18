@@ -1,0 +1,2 @@
+(sym_lib_table (version 7)
+(lib (name "Guardian")(type "KiCad")(uri "${KIPRJMOD}/Guardian.kicad_sym")(options "")(descr "")))
