@@ -36,6 +36,8 @@ async def upload_readings(
     from the mobile sync queue do not collide.
     """
     readings = body.effective_readings
+    if any(r.user_id is not None and r.user_id != user.id for r in readings):
+        raise HTTPException(status_code=403, detail="Reading account mismatch")
     if not readings:
         return ReadingsUploadResponse(accepted=0)
 

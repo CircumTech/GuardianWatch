@@ -427,7 +427,13 @@ class ApiService {
     final owner = records.first.userId;
     if (records.any((r) => r.userId != owner)) return 0;
     final payload = {
-      'records': records.map((r) => r.toJson()..remove('temperature')).toList(),
+      'records': records
+          .map(
+            (r) => r.toJson()
+              ..remove('temperature')
+              ..['user_id'] = owner,
+          )
+          .toList(),
     };
 
     try {
