@@ -13,15 +13,7 @@ static const char *TAG = "security";
 
 #define SECRET_LEN        32
 
-/* Development fallback secret. Used only when the device hasn't been
- * provisioned. All dev boards share this ??? production MUST overwrite. */
-static const uint8_t DEV_SECRET[SECRET_LEN] = {
-    0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A,
-    0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A,
-    0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A,
-    0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A, 0xA5, 0x5A,
-};
-
+#include "esp_check.h"
 static uint8_t s_secret[SECRET_LEN];
 static bool    s_provisioned = false;
 
@@ -35,39 +27,24 @@ esp_err_t security_manager_init(void)
     nvs_handle_t nvs;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs);
 
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        /* Namespace doesn't exist yet ??? dev fallback */
-        ESP_LOGW(TAG, "NVS namespace missing ??? using dev secret");
-        memcpy(s_secret, DEV_SECRET, SECRET_LEN);
-        return ESP_OK;
-    }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "nvs_open failed: %s", esp_err_to_name(err));
-        memcpy(s_secret, DEV_SECRET, SECRET_LEN);
-        return ESP_OK;   /* keep booting; auth will fail closed */
-    }
-
-    size_t len = SECRET_LEN;
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    size_t len = sizeof(s_secret);
     err = nvs_get_blob(nvs, NVS_KEY_SECRET, s_secret, &len);
     nvs_close(nvs);
-
-    if (err == ESP_OK && len == SECRET_LEN) {
-        s_provisioned = true;
-        ESP_LOGI(TAG, "Device secret loaded (provisioned)");
-    } else {
-        ESP_LOGW(TAG, "Not provisioned ??? using dev secret");
-        memcpy(s_secret, DEV_SECRET, SECRET_LEN);
-    }
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    if (len != sizeof(s_secret)) return ESP_ERR_INVALID_SIZE;
+    s_provisioned = true;
     return ESP_OK;
 }
-
-/* ------------------------------------------------------------------ */
 
 esp_err_t security_compute_response(const uint8_t *nonce,
                                     size_t         nonce_len,
                                     uint8_t       *out,
                                     size_t        *out_len)
 {
+    if (!s_provisioned) return ESP_ERR_INVALID_STATE;
     if (!nonce || !out || !out_len || nonce_len == 0) {
         return ESP_ERR_INVALID_ARG;
     }

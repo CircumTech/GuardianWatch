@@ -194,7 +194,7 @@ void signal_processing_tick(void)
     quality_report_t q = signal_quality_evaluate_ppg(latest_red,
                                                      latest_ir,
                                                      s_motion_rms,
-                                                     s_temp_c);
+                                                     0.0f); /* internal board sensor */
     s_quality_flags = q.flags;
     s_quality_score = q.score;
 
@@ -222,8 +222,8 @@ esp_err_t signal_processing_get_telemetry(telemetry_packet_t *out)
     out->temp_c_x100      = (uint16_t)(s_temp_c * 100.0f);
     out->motion_rms_x1000 = (uint16_t)(s_motion_rms * 1000.0f);
     out->quality_score    = s_quality_score;
-    /* CRC is filled in by data_manager_push_telemetry() ??? leave zero here */
-    out->crc16 = 0;
+    _Static_assert(sizeof(*out) == 34, "Unexpected v1 telemetry size");
+    out->crc16 = gw_crc16((const uint8_t *)out, offsetof(telemetry_packet_t, crc16));
 
     return ESP_OK;
 }

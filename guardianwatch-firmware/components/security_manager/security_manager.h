@@ -5,10 +5,7 @@
 #include <stdbool.h>
 #include "esp_err.h"
 
-/* Initialize the security subsystem.
- * Loads the device secret from NVS. If not present, falls back to a
- * well-known development secret and logs a warning. Production units
- * must be provisioned before shipping. */
+/* Missing factory provisioning disables authentication. */
 esp_err_t security_manager_init(void);
 
 /* Compute the authentication response to a challenge nonce.
@@ -21,8 +18,7 @@ esp_err_t security_compute_response(const uint8_t *nonce,
                                     uint8_t       *out,
                                     size_t        *out_len);
 
-/* Returns true if the device has a real provisioned secret (not the
- * development fallback). */
+/* A 32-byte key must be provisioned before pairing. */
 bool security_is_provisioned(void);
 
 /* ------------------------------------------------------------------

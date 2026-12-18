@@ -154,6 +154,8 @@ static void processing_task(void *arg)
             telemetry_packet_t pkt;
             if (signal_processing_get_telemetry(&pkt) == ESP_OK) {
                 ble_manager_notify_telemetry(&pkt);
+                float soc = power_manager_soc();
+                if (soc >= 0 && soc <= 100) ble_manager_notify_battery((uint8_t)soc);
                 data_manager_push_telemetry(&pkt);
             }
         }
@@ -204,7 +206,7 @@ static void state_task(void *arg)
             }
             if (bits & EVT_BLE_DISCONNECTED) {
                 s_state = APP_IDLE;
-                ble_manager_start_advertising();
+                /* GATT owns advertising restart. */
                 ui_manager_show_idle();
             }
             if (bits & EVT_SESSION_START) {
@@ -260,7 +262,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(data_manager_init());
     ESP_ERROR_CHECK(signal_processing_init());
-    ESP_ERROR_CHECK(signal_quality_init());
+    signal_quality_init();
     ESP_ERROR_CHECK(ui_manager_init());
     ESP_ERROR_CHECK(ble_manager_init(on_ble_event));
 
@@ -273,5 +275,5 @@ void app_main(void)
 
     s_state = APP_ADVERTISING;
     ui_manager_show_boot();
-    ble_manager_start_advertising();
+    /* GATT starts advertising once service data is configured. */
 }

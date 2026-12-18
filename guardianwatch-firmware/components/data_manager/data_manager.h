@@ -24,12 +24,13 @@ typedef struct __attribute__((packed)) {
     uint16_t temp_c_x100;         /* temperature * 100 */
     uint16_t motion_rms_x1000;    /* accel RMS * 1000 */
     uint8_t  quality_score;       /* 0..100 */
-    uint16_t crc16;               /* CRC-16/IBM over all preceding bytes */
+    uint16_t crc16;               /* CRC-16/MODBUS over all preceding bytes */
 } telemetry_packet_t;
 
 /* ------------------------------------------------------------------
  * Lifecycle
  * ------------------------------------------------------------------ */
+uint16_t gw_crc16(const uint8_t *data, size_t len);
 esp_err_t data_manager_init(void);
 
 /* ------------------------------------------------------------------
