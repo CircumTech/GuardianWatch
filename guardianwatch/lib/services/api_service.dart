@@ -154,7 +154,8 @@ class ApiService {
     final value = _base.trim();
     return value.isNotEmpty &&
         !value.contains('xxxxxxxx') &&
-        value.startsWith('http');
+        Uri.tryParse(value)?.scheme == 'https' &&
+        Uri.parse(value).host.isNotEmpty;
   }
 
   Uri _uri(String path, {Map<String, String>? queryParameters}) {
@@ -170,9 +171,8 @@ class ApiService {
         : _base;
     final normalizedPath = path.startsWith('/') ? path : '/$path';
 
-    return Uri.parse(
-      '$normalizedBase$normalizedPath',
-    ).replace(queryParameters: queryParameters);
+    return Uri.parse('$normalizedBase$normalizedPath')
+        .replace(queryParameters: queryParameters);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -336,8 +336,7 @@ class ApiService {
 
     if (error is SocketException) {
       return ApiException(
-        message:
-            'Unable to connect to the Guardian server. Check your internet connection.',
+        message: 'Unable to connect to the Guardian server. Check your internet connection.',
         endpoint: endpoint,
         cause: error,
       );
@@ -425,15 +424,17 @@ class ApiService {
 
     const endpoint = '/readings';
 
-    final payload = {'records': records.map((r) => r.toJson()).toList()};
+    final owner = records.first.userId;
+    if (records.any((r) => r.userId != owner)) return 0;
+    final payload = {
+      'records': records.map((r) => r.toJson()..remove('temperature')).toList(),
+    };
 
     try {
+      final headers = await _headers();
+      if (FirebaseAuth.instance.currentUser?.uid != owner) return 0;
       final response = await _client
-          .post(
-            _uri(endpoint),
-            headers: await _headers(),
-            body: jsonEncode(payload),
-          )
+          .post(_uri(endpoint), headers: headers, body: jsonEncode(payload))
           .timeout(AppConstants.apiTimeout);
 
       if (response.statusCode == 401 && retryAfterUnauthorized) {
@@ -445,14 +446,15 @@ class ApiService {
 
       _checkResponse(response, endpoint, acceptedStatuses: const {200, 201});
 
-      // If backend returns a count, use it; otherwise assume all accepted.
+      // If backend returns a count, use it; otherwise keep the batch pending.
       final decoded = _decodeJson(response, endpoint);
       if (decoded is Map<String, dynamic>) {
-        final accepted = decoded['accepted'] ?? decoded['count'];
+        final accepted =
+            decoded['acknowledged'] ?? decoded['accepted'] ?? decoded['count'];
         if (accepted is int) return accepted;
       }
 
-      return records.length;
+      return 0;
     } catch (e) {
       final exception = _networkException(e, endpoint);
       debugPrint('Guardian health-record upload failed: $exception');

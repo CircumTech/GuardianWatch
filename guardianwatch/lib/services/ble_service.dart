@@ -1,6 +1,10 @@
 // ─── lib/services/ble_service.dart ───────────────────────────────────────────
 
 import 'dart:async';
+
+import '../analytics/telemetry.dart';
+import 'watch_pairing.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -53,14 +57,15 @@ class BleService {
       _connectionController.stream;
 
   BluetoothDevice? get device => _device;
+  bool get authenticated => _packed && isConnected;
   bool get isConnected => _device?.isConnected ?? false;
   String? get connectedDeviceId => _device?.remoteId.str;
   String? get deviceName => _device?.platformName;
 
   // Which sensors are currently available on the connected watch.
-  bool get hasHeartRate => _hrCharacteristic != null;
-  bool get hasSpO2 => _spo2Characteristic != null;
-  bool get hasTemperature => _temperatureCharacteristic != null;
+  bool get hasHeartRate => _packed || _hrCharacteristic != null;
+  bool get hasSpO2 => _packed || _spo2Characteristic != null;
+  bool get hasTemperature => _packed || _temperatureCharacteristic != null;
   bool get hasEcg => _ecgCharacteristic != null;
   bool get hasBattery => _batteryCharacteristic != null;
 
@@ -69,11 +74,7 @@ class BleService {
 
   StreamSubscription<BluetoothConnectionState>? _connectionSubscription;
 
-  // Reconnect state
-  Timer? _reconnectTimer;
-  int _reconnectAttempts = 0;
-  bool _userInitiatedDisconnect = false;
-
+  bool _packed = false;
   bool _disposed = false;
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -140,18 +141,16 @@ class BleService {
   // CONNECT
   // ═════════════════════════════════════════════════════════════════════════
 
-  Future<void> connect(BluetoothDevice device, {Duration? timeout}) async {
+  Future<void> connect(
+    BluetoothDevice device, {
+    Duration? timeout,
+    String? pairingKey,
+  }) async {
     if (_disposed) {
       throw const BleException('BleService has already been disposed.');
     }
 
     final connectTimeout = timeout ?? AppConstants.bleConnectionTimeout;
-
-    // Cancel any pending reconnect from a previous session.
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-    _reconnectAttempts = 0;
-    _userInitiatedDisconnect = false;
 
     if (_device != null && _device!.remoteId != device.remoteId) {
       await disconnect();
@@ -183,7 +182,7 @@ class BleService {
       );
 
       await _waitForConnected(device, timeout: connectTimeout);
-      await _discoverAndSubscribe(device);
+      await _discoverAndSubscribe(device, pairingKey);
     } catch (e) {
       await _cancelCharacteristicSubscriptions();
 
@@ -230,69 +229,14 @@ class BleService {
 
     if (state == BluetoothConnectionState.disconnected) {
       _clearCharacteristics();
-
-      // Successful session to reset attempt counter.
-      if (_reconnectAttempts > 0) {
-        _reconnectAttempts = 0;
-      }
-
-      if (!_userInitiatedDisconnect) {
-        _scheduleReconnect(device);
-      }
-    } else if (state == BluetoothConnectionState.connected) {
-      _reconnectAttempts = 0;
-      _reconnectTimer?.cancel();
-      _reconnectTimer = null;
     }
+    // Reconnect is owned by BleProvider, including reauthentication.
   }
 
-  void _scheduleReconnect(BluetoothDevice device) {
-    if (_disposed) return;
-    if (_reconnectAttempts >= AppConstants.maxBleReconnectAttempts) {
-      debugPrint('Guardian BLE reconnect attempts exhausted.');
-      return;
-    }
-
-    _reconnectTimer?.cancel();
-
-    _reconnectAttempts++;
-
-    final delay = AppConstants.bleReconnectDelay * _reconnectAttempts;
-
-    debugPrint(
-      'Scheduling Guardian BLE reconnect '
-      '(attempt $_reconnectAttempts) in ${delay.inSeconds}s.',
-    );
-
-    _reconnectTimer = Timer(delay, () async {
-      if (_disposed || _userInitiatedDisconnect) return;
-
-      try {
-        await device.connect(
-          autoConnect: false,
-          timeout: AppConstants.bleConnectionTimeout,
-          mtu: BleConstants.targetMtu,
-          license: License.nonprofit,
-        );
-
-        await _waitForConnected(
-          device,
-          timeout: AppConstants.bleConnectionTimeout,
-        );
-
-        await _discoverAndSubscribe(device);
-      } catch (e) {
-        debugPrint('Guardian BLE reconnect failed: $e');
-        _scheduleReconnect(device);
-      }
-    });
-  }
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // SERVICE DISCOVERY
-  // ═════════════════════════════════════════════════════════════════════════
-
-  Future<void> _discoverAndSubscribe(BluetoothDevice device) async {
+  Future<void> _discoverAndSubscribe(
+    BluetoothDevice device,
+    String? key,
+  ) async {
     final services = await device.discoverServices();
 
     BluetoothService? guardianService;
@@ -311,7 +255,45 @@ class BleService {
 
     _clearCharacteristics();
 
+    final packed = guardianService.characteristics.where(
+      (c) => c.uuid.str.toUpperCase() == BleConstants.vitalsUuid,
+    );
+    if (packed.isNotEmpty) {
+      final vitals = packed.single;
+      if (!vitals.properties.notify)
+        throw const BleException('Missing vitals notifications.');
+      final id = await WatchPairing.authenticate(guardianService, key);
+      final decoder = TelemetryDecoder(id);
+      final sub = vitals.onValueReceived.listen(
+        (bytes) {
+          if (_disposed || !device.isConnected) return;
+          final v = decoder.decode(bytes);
+          if (v == null) return;
+          _dataController.add(
+            SensorData(
+              timestamp: DateTime.now(),
+              heartRate: v.heartRate,
+              spo2: v.oxygen,
+              temperature: v.boardC,
+              signalQuality: bytes[31],
+            ),
+          );
+        },
+        onError: (Object e) {
+          if (!_disposed) _dataController.addError(e);
+        },
+      );
+      _characteristicSubscriptions.add(sub);
+      device.cancelWhenDisconnected(sub);
+      await vitals.setNotifyValue(true);
+      _packed = true;
+    } else if (!kDebugMode || !const bool.fromEnvironment('ALLOW_LEGACY_BLE')) {
+      throw const BleException('This watch needs authenticated firmware.');
+    }
     for (final characteristic in guardianService.characteristics) {
+      if (_packed &&
+          characteristic.uuid.str.toUpperCase() != BleConstants.batteryCharUuid)
+        continue;
       final uuid = characteristic.uuid.str.toUpperCase();
 
       if (uuid == BleConstants.hrCharUuid.toUpperCase()) {
@@ -327,7 +309,7 @@ class BleService {
       }
     }
 
-    _logMissingCharacteristics();
+    if (!_packed) _logMissingCharacteristics();
     await _subscribeToAvailableCharacteristics(device);
   }
 
@@ -362,6 +344,12 @@ class BleService {
       if (_batteryCharacteristic != null) _batteryCharacteristic!,
     ];
 
+    if (!_packed &&
+        !characteristics.any(
+          (c) => c.properties.notify || c.properties.indicate,
+        )) {
+      throw const BleException('No supported telemetry notifications.');
+    }
     for (final characteristic in characteristics) {
       if (!characteristic.properties.notify &&
           !characteristic.properties.indicate) {
@@ -560,10 +548,6 @@ class BleService {
   // ═════════════════════════════════════════════════════════════════════════
 
   Future<void> disconnect() async {
-    _userInitiatedDisconnect = true;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-
     final device = _device;
     if (device == null) return;
 
@@ -595,6 +579,7 @@ class BleService {
   }
 
   void _clearCharacteristics() {
+    _packed = false;
     _hrCharacteristic = null;
     _spo2Characteristic = null;
     _temperatureCharacteristic = null;
@@ -609,10 +594,6 @@ class BleService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-
-    _userInitiatedDisconnect = true;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
 
     await _cancelCharacteristicSubscriptions();
     await _connectionSubscription?.cancel();

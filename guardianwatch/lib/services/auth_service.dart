@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../config/constants.dart';
+import '../firebase_options.dart';
 import 'health_export_service.dart';
 import 'api_service.dart';
 import 'local_db_service.dart';
@@ -100,7 +101,11 @@ class AuthService {
       }
 
       await _googleSI.initialize(
-        clientId: clientId ?? AppConstants.googleClientId,
+        clientId: clientId?.isNotEmpty == true
+            ? clientId
+            : (defaultTargetPlatform == TargetPlatform.iOS
+                  ? DefaultFirebaseOptions.ios.iosClientId
+                  : null),
         serverClientId: effectiveServerClientId.isEmpty
             ? null
             : effectiveServerClientId,

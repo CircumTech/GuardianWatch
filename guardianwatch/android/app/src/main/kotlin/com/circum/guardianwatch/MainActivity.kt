@@ -1,10 +1,17 @@
 package com.circum.guardianwatch
 
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine 
+import android.os.Build
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity(){
+class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine) // ← THIS is what registers all plugins
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "guardian/platform")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "sdk") result.success(Build.VERSION.SDK_INT)
+                else result.notImplemented()
+            }
     }
 }

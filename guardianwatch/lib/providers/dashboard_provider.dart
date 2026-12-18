@@ -24,6 +24,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/health_record.dart';
 import '../services/api_service.dart';
+import '../services/cloud_consent.dart';
 import '../services/connectivity_service.dart';
 import '../services/local_db_service.dart';
 
@@ -125,7 +126,9 @@ class DashboardProvider extends ChangeNotifier {
     _safeNotify();
 
     try {
-      final online = await _connectivity.checkNow();
+      final online =
+          await CloudConsent.allows(_currentUserId()) &&
+          await _connectivity.checkNow();
       if (_disposed) return;
 
       if (online) {
@@ -173,6 +176,10 @@ class DashboardProvider extends ChangeNotifier {
       limit: _pageSize,
     );
 
+    if (_currentUserId() != userId ||
+        cloudData.any((r) => r.userId != userId)) {
+      throw StateError('History account mismatch');
+    }
     if (_disposed) return;
 
     // Cache records locally without re-enqueuing for sync, and mark them
@@ -188,6 +195,7 @@ class DashboardProvider extends ChangeNotifier {
 
     if (_disposed) return;
 
+    if (_currentUserId() != userId) return;
     _appendUniqueRecords(cloudData, replace: page == 0);
     _hasMore = cloudData.length == _pageSize;
     _currentPage = page;
@@ -217,6 +225,7 @@ class DashboardProvider extends ChangeNotifier {
 
     if (_disposed) return;
 
+    if (_currentUserId() != userId) return;
     _appendUniqueRecords(localData, replace: page == 0);
     _hasMore = localData.length == _pageSize;
     _currentPage = page;

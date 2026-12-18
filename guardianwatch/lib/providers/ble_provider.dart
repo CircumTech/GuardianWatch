@@ -26,6 +26,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
+import '../services/cloud_consent.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -115,7 +119,25 @@ class BleProvider extends ChangeNotifier {
   // ── Timers ────────────────────────────────────────────────────────────────
 
   Timer? _syncTimer;
-  Timer? _persistTimer;
+  Timer? _expiry;
+  final _lastSaved = <String, DateTime>{};
+  String? _owner;
+  bool _manualDisconnect = false;
+  void resetAccount() {
+    _expiry?.cancel();
+    _reconnectTimer?.cancel();
+    _lastConnectedDeviceId = null;
+    _lastConnectedDeviceName = null;
+    unawaited(_loadPreferences());
+    _owner = null;
+    _latest = null;
+    _pendingUploads = 0;
+    _currentSessionId = null;
+    if (isConnected || _status == BleStatus.connecting)
+      unawaited(disconnect(notifyUser: false));
+    _safeNotify();
+  }
+
   Timer? _reconnectTimer;
 
   // ── Getters ───────────────────────────────────────────────────────────────
@@ -180,8 +202,14 @@ class BleProvider extends ChangeNotifier {
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
 
-    _lastConnectedDeviceId = prefs.getString(AppConstants.keyDeviceId);
-    _lastConnectedDeviceName = prefs.getString(AppConstants.keyDeviceName);
+    final uid = CloudConsent.account;
+    if (_isDisposed || uid == null) return;
+    _lastConnectedDeviceId = prefs.getString(
+      '${AppConstants.keyDeviceId}.$uid',
+    );
+    _lastConnectedDeviceName = prefs.getString(
+      '${AppConstants.keyDeviceName}.$uid',
+    );
 
     _hrHighThreshold =
         prefs.getInt(AppConstants.keyAlertHrHigh) ?? AppConstants.defaultHrHigh;
@@ -199,21 +227,17 @@ class BleProvider extends ChangeNotifier {
   Future<bool> requestPermissions() async {
     try {
       if (Platform.isAndroid) {
-        final statuses = await [
+        final version = await const MethodChannel('guardian/platform')
+            .invokeMethod<int>('sdk');
+        if (version == null) return false;
+        if (version < 31)
+          return (await Permission.locationWhenInUse.request()).isGranted;
+        final grants = await [
           Permission.bluetoothScan,
           Permission.bluetoothConnect,
-          Permission.location,
         ].request();
-
-        final scanGranted =
-            statuses[Permission.bluetoothScan]?.isGranted ?? false;
-        final connectGranted =
-            statuses[Permission.bluetoothConnect]?.isGranted ?? false;
-        final locationGranted =
-            statuses[Permission.location]?.isGranted ?? false;
-
-        // Android 12+ only needs scan + connect. Older versions need location.
-        return (scanGranted && connectGranted) || locationGranted;
+        return grants[Permission.bluetoothScan]?.isGranted == true &&
+            grants[Permission.bluetoothConnect]?.isGranted == true;
       }
 
       if (Platform.isIOS) {
@@ -277,7 +301,7 @@ class BleProvider extends ChangeNotifier {
   // Connect
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> connectTo(BluetoothDevice device) async {
+  Future<void> connectTo(BluetoothDevice device, {String? pairingKey}) async {
     if (_isDisposed) return;
 
     final granted = await requestPermissions();
@@ -295,10 +319,25 @@ class BleProvider extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectAttempts = 0;
 
+    final owner = FirebaseAuth.instance.currentUser?.uid;
+    if (owner == null) {
+      _setError('Sign in before connecting.');
+      return;
+    }
+    _manualDisconnect = false;
     _setStatus(BleStatus.connecting);
 
     try {
-      await _ble.connect(device);
+      await _ble.connect(device, pairingKey: pairingKey);
+      if (_manualDisconnect ||
+          FirebaseAuth.instance.currentUser?.uid != owner ||
+          _isDisposed) {
+        await _ble.disconnect();
+        return;
+      }
+      _owner = owner;
+      _lastSaved.clear();
+      _latest = null;
 
       _lastConnectedDeviceId = device.remoteId.str;
       _lastConnectedDeviceName = device.platformName.trim().isNotEmpty
@@ -306,6 +345,7 @@ class BleProvider extends ChangeNotifier {
           : null;
 
       await _saveDevicePreferences();
+      if (_owner != owner || _manualDisconnect || _isDisposed) return;
 
       _setStatus(BleStatus.connected);
       _reconnectAttempts = 0;
@@ -326,27 +366,23 @@ class BleProvider extends ChangeNotifier {
       debugPrint('Guardian device connection failed: $e');
       debugPrintStack(stackTrace: stack);
       await _cancelDataSubscription();
-      _setError('Unable to connect to Guardian Watch.');
+      _setError(
+        'Check the watch pairing key, firmware and Bluetooth permissions.',
+      );
     }
   }
 
   Future<void> _saveDevicePreferences() async {
     final prefs = await SharedPreferences.getInstance();
 
-    if (_lastConnectedDeviceId != null) {
-      await prefs.setString(AppConstants.keyDeviceId, _lastConnectedDeviceId!);
-    }
-
-    if (_lastConnectedDeviceName != null) {
-      await prefs.setString(
-        AppConstants.keyDeviceName,
-        _lastConnectedDeviceName!,
-      );
-    }
-
-    // Device remains unverified until the authenticated challenge /
-    // response handshake is implemented. TODO: perform handshake here.
-    await prefs.setBool(AppConstants.keyDeviceVerified, false);
+    final uid = _owner;
+    if (uid == null || uid != CloudConsent.account) return;
+    final id = _lastConnectedDeviceId;
+    final name = _lastConnectedDeviceName;
+    if (id != null)
+      await prefs.setString('${AppConstants.keyDeviceId}.$uid', id);
+    if (name != null)
+      await prefs.setString('${AppConstants.keyDeviceName}.$uid', name);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -407,16 +443,14 @@ class BleProvider extends ChangeNotifier {
 
     switch (state) {
       case BluetoothConnectionState.connected:
-        _reconnectAttempts = 0;
-        if (_status != BleStatus.connected) {
-          _setStatus(BleStatus.connected);
-        }
+        // Link established. Wait for watch proof and subscriptions.
         break;
-
       case BluetoothConnectionState.disconnected:
+        if (_status != BleStatus.connected) return;
         await _cancelDataSubscription();
         _latest = null;
         _setStatus(BleStatus.disconnected);
+        if (_manualDisconnect) return;
         _scheduleReconnect();
 
         try {
@@ -429,6 +463,7 @@ class BleProvider extends ChangeNotifier {
   }
 
   void _scheduleReconnect() {
+    if (_manualDisconnect) return;
     if (_isDisposed) return;
     if (_lastConnectedDeviceId == null) return;
 
@@ -460,14 +495,25 @@ class BleProvider extends ChangeNotifier {
         if (_isDisposed) return;
 
         try {
+          final owner = _owner;
+          if (owner == null || owner != FirebaseAuth.instance.currentUser?.uid)
+            return;
           _latest = _merge(_latest, incoming);
-
-          await _processIncomingSensorData(incoming);
-
-          if (_containsPersistableTelemetry(incoming)) {
-            _scheduleSnapshotPersistence();
+          if (incoming.signalQuality != null) {
+            _expiry?.cancel();
+            _expiry = Timer(const Duration(seconds: 5), () {
+              _latest = null;
+              _safeNotify();
+            });
           }
-
+          if (_containsPersistableTelemetry(incoming)) {
+            unawaited(_persistFresh(incoming, owner));
+          }
+          unawaited(
+            _processIncomingSensorData(incoming).catchError((Object _) {
+              debugPrint('Optional sensor processing failed.');
+            }),
+          );
           _safeNotify();
         } catch (e, stack) {
           debugPrint('Guardian sensor processing error: $e');
@@ -497,23 +543,25 @@ class BleProvider extends ChangeNotifier {
       if (data.spo2 != null) {
         _insightProvider.feedSpO2(data.spo2!);
       }
-      if (data.temperature != null) {
-        _insightProvider.feedTemperature(data.temperature!);
-      }
       if (data.ecgMv != null && data.ecgMv!.isNotEmpty) {
         _insightProvider.feedEcgData(data.ecgMv!);
       }
-      _insightProvider.updateRealtimeMetrics();
+      if (data.heartRate != null || data.ecgMv != null)
+        _insightProvider.updateRealtimeMetrics();
     } catch (e) {
       debugPrint('Guardian insight feed failed: $e');
     }
 
     // Health-platform export. Isolated — failures must not break telemetry.
     try {
+      if (data.heartRate == null && data.spo2 == null) {
+        BackgroundBridge.sendSensorData(data.toJson()..remove('temperature'));
+        return;
+      }
       final results = await _health.exportBatch(
         heartRate: data.heartRate,
         spo2: data.spo2,
-        temperature: data.temperature,
+
         timestamp: data.timestamp,
       );
       for (final entry in results.entries) {
@@ -526,7 +574,7 @@ class BleProvider extends ChangeNotifier {
     }
 
     // Background service is responsible for threshold alerts.
-    BackgroundBridge.sendSensorData(data.toJson());
+    BackgroundBridge.sendSensorData(data.toJson()..remove('temperature'));
   }
 
   bool _containsPersistableTelemetry(SensorData data) {
@@ -540,29 +588,26 @@ class BleProvider extends ChangeNotifier {
   // Snapshot persistence
   // ─────────────────────────────────────────────────────────────────────────
 
-  void _scheduleSnapshotPersistence() {
-    _persistTimer?.cancel();
-    _persistTimer = Timer(const Duration(seconds: 1), () async {
-      await _persistCurrentSnapshot();
-    });
-  }
-
-  Future<void> _persistCurrentSnapshot() async {
-    if (_isDisposed) return;
-
-    final snapshot = _latest;
-    if (snapshot == null) return;
-
-    final userId = FirebaseAuth.instance.currentUser?.uid;
-    if (userId == null || userId.isEmpty) return;
-
-    if (snapshot.heartRate == null &&
-        snapshot.spo2 == null &&
-        snapshot.temperature == null &&
-        snapshot.battery == null) {
-      return;
+  Future<void> _persistFresh(SensorData data, String userId) async {
+    // Leading-edge throttle per channel. Never re-stamp an old reading.
+    T? take<T>(String channel, T? value) {
+      if (value == null) return null;
+      final last = _lastSaved[channel];
+      if (last != null &&
+          data.timestamp.difference(last) < const Duration(seconds: 1))
+        return null;
+      _lastSaved[channel] = data.timestamp;
+      return value;
     }
 
+    final snapshot = SensorData(
+      timestamp: data.timestamp,
+      heartRate: take('hr', data.heartRate),
+      spo2: take('spo2', data.spo2),
+      temperature: take('board', data.temperature),
+      battery: take('battery', data.battery),
+    );
+    if (!_containsPersistableTelemetry(snapshot)) return;
     final now = DateTime.now();
 
     final record = HealthRecord(
@@ -582,7 +627,15 @@ class BleProvider extends ChangeNotifier {
     try {
       // insertRecord() enqueues the sync entry atomically. Do NOT call
       // enqueueSync() separately.
-      await _db.insertRecord(record);
+      final enqueue = await CloudConsent.allows(userId);
+      await _db.insertRecord(
+        record,
+        enqueueForSync:
+            enqueue &&
+            (record.heartRate != null ||
+                record.battery != null ||
+                record.spo2 != null),
+      );
       await _refreshPendingUploadCount();
       _safeNotify();
     } catch (e, stack) {
@@ -606,19 +659,18 @@ class BleProvider extends ChangeNotifier {
   Future<void> _flushPersistentSyncQueue() async {
     if (_isDisposed || _isSyncing) return;
 
-    final online = await _connectivity.checkNow();
-    if (!online) {
-      await _refreshPendingUploadCount();
-      return;
-    }
-
     _isSyncing = true;
     _safeNotify();
-
     try {
+      final owner = CloudConsent.account;
+      if (!await CloudConsent.allows(owner) || !await _connectivity.checkNow())
+        return;
       while (!_isDisposed) {
         final userId = FirebaseAuth.instance.currentUser?.uid;
-        if (userId == null || userId.isEmpty) break;
+        if (userId == null ||
+            userId != owner ||
+            !await CloudConsent.allows(userId))
+          break;
 
         final items = await _db.getPendingSyncItems(
           userId: userId,
@@ -633,10 +685,12 @@ class BleProvider extends ChangeNotifier {
         for (final item in items) {
           try {
             final raw = item['payload'];
-            if (raw is! String) continue;
+            if (raw is! String) throw const FormatException('Missing payload');
 
             final decoded = jsonDecode(raw);
-            if (decoded is! Map<String, dynamic>) continue;
+            if (decoded is! Map<String, dynamic> ||
+                decoded['user_id'] != userId)
+              throw const FormatException('Invalid record owner');
 
             // Payload is HealthRecord-shaped, not SensorData-shaped.
             records.add(HealthRecord.fromJson(decoded));
@@ -664,6 +718,7 @@ class BleProvider extends ChangeNotifier {
 
         int accepted;
         try {
+          if (!await CloudConsent.allows(userId)) break;
           accepted = await _api.uploadHealthRecords(records);
         } on ApiException catch (e) {
           debugPrint('Guardian health-record upload failed: $e');
@@ -683,7 +738,8 @@ class BleProvider extends ChangeNotifier {
           break;
         }
 
-        // Server accepted at least some. Mark all valid items complete.
+        // Counts alone cannot identify the accepted subset. Retry by record ID.
+        if (accepted != records.length) break;
         for (final item in validQueueItems) {
           final queueId = _toInt(item['id']);
           final recordId = item['record_id']?.toString();
@@ -704,10 +760,6 @@ class BleProvider extends ChangeNotifier {
         debugPrint(
           'Guardian sync: $accepted/${records.length} records accepted.',
         );
-
-        // If the server accepted fewer than we sent, avoid an infinite
-        // loop; the remainder will be retried on the next tick.
-        if (accepted < records.length) break;
       }
     } catch (e, stack) {
       debugPrint('Guardian persistent synchronization error: $e');
@@ -721,7 +773,12 @@ class BleProvider extends ChangeNotifier {
 
   Future<void> _refreshPendingUploadCount() async {
     final userId = FirebaseAuth.instance.currentUser?.uid;
-    _pendingUploads = await _db.getPendingSyncCount(userId: userId);
+    if (userId == null) {
+      _pendingUploads = 0;
+      return;
+    }
+    final count = await _db.getPendingSyncCount(userId: userId);
+    if (CloudConsent.account == userId) _pendingUploads = count;
     _safeNotify();
   }
 
@@ -769,16 +826,8 @@ class BleProvider extends ChangeNotifier {
   // Device verification
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> setDeviceVerified(bool verified) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.keyDeviceVerified, verified);
-    _safeNotify();
-  }
-
-  Future<bool> isDeviceVerified() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(AppConstants.keyDeviceVerified) ?? false;
-  }
+  Future<bool> isDeviceVerified() async =>
+      isConnected && _owner == CloudConsent.account && _ble.authenticated;
 
   // ─────────────────────────────────────────────────────────────────────────
   // Disconnect
@@ -787,11 +836,11 @@ class BleProvider extends ChangeNotifier {
   Future<void> disconnect({bool notifyUser = true}) async {
     if (_isDisposed) return;
 
+    _expiry?.cancel();
+    _manualDisconnect = true;
+    _owner = null;
     _reconnectTimer?.cancel();
     await _cancelDataSubscription();
-
-    _persistTimer?.cancel();
-    await _persistCurrentSnapshot();
 
     try {
       await _ble.disconnect();
@@ -845,9 +894,15 @@ class BleProvider extends ChangeNotifier {
     return SensorData(
       id: next.id ?? previous?.id,
       deviceId: next.deviceId ?? previous?.deviceId,
-      heartRate: next.heartRate ?? previous?.heartRate,
-      spo2: next.spo2 ?? previous?.spo2,
-      temperature: next.temperature ?? previous?.temperature,
+      heartRate: next.signalQuality != null
+          ? next.heartRate
+          : next.heartRate ?? previous?.heartRate,
+      spo2: next.signalQuality != null
+          ? next.spo2
+          : next.spo2 ?? previous?.spo2,
+      temperature: next.signalQuality != null
+          ? next.temperature
+          : next.temperature ?? previous?.temperature,
       ecgMv: next.ecgMv ?? previous?.ecgMv,
       battery: next.battery ?? previous?.battery,
       signalQuality: next.signalQuality ?? previous?.signalQuality,
@@ -900,11 +955,9 @@ class BleProvider extends ChangeNotifier {
     if (_isDisposed) return;
     _isDisposed = true;
 
+    _expiry?.cancel();
     _syncTimer?.cancel();
     _syncTimer = null;
-
-    _persistTimer?.cancel();
-    _persistTimer = null;
 
     _reconnectTimer?.cancel();
     _reconnectTimer = null;

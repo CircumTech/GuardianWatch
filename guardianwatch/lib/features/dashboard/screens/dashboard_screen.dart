@@ -266,8 +266,7 @@ class _HomeTabState extends State<_HomeTab>
 
       if (!granted) {
         setState(() {
-          _localError =
-              'Bluetooth permission is required to connect to your Guardian Watch.';
+          _localError = 'Bluetooth permission is required to connect to your Guardian Watch.';
         });
         return;
       }
@@ -277,8 +276,7 @@ class _HomeTabState extends State<_HomeTab>
 
       if (!ble.isConnected && ble.status != BleStatus.error) {
         setState(() {
-          _localError =
-              'Your previous Guardian Watch could not be found. Scan for it again.';
+          _localError = 'Your previous Guardian Watch could not be found. Scan for it again.';
         });
       }
     } catch (e, stack) {
@@ -476,7 +474,7 @@ class _HomeTabState extends State<_HomeTab>
             actions: [
               _ConnectionIndicator(ble: ble, isConnecting: isConnecting),
               const SizedBox(width: 4),
-              if (isConnected)
+              if (isConnected && ble.ecgMv?.isNotEmpty == true)
                 IconButton(
                   tooltip: 'Open ECG monitor',
                   icon: const Icon(Icons.show_chart),
@@ -527,8 +525,18 @@ class _HomeTabState extends State<_HomeTab>
                 ),
                 if (isConnected) ...[
                   const SizedBox(height: 20),
-                  _buildEcgPreview(colorScheme),
+                  if (ble.ecgMv?.isNotEmpty == true)
+                    _buildEcgPreview(colorScheme),
                   const SizedBox(height: 20),
+                  if (ble.latest?.signalQuality != null &&
+                      ble.heartRate == null)
+                    const ListTile(
+                      leading: Icon(Icons.sensors_off),
+                      title: Text('Waiting for a stable pulse signal'),
+                      subtitle: Text(
+                        'Keep the watch still and check the sensor fit.',
+                      ),
+                    ),
                   _buildDeviceStatusCard(ble, colorScheme),
                 ],
               ]),
@@ -582,7 +590,7 @@ class _HomeTabState extends State<_HomeTab>
             Expanded(
               child: _MetricCard(
                 icon: Icons.air_outlined,
-                label: 'SpO₂',
+                label: ble.spo2 == null ? 'SpO₂ unavailable' : 'SpO₂',
                 value: ble.spo2?.toString() ?? '--',
                 unit: '%',
                 color: const Color(0xFF64B5F6),
@@ -600,14 +608,14 @@ class _HomeTabState extends State<_HomeTab>
             Expanded(
               child: _MetricCard(
                 icon: Icons.thermostat_outlined,
-                label: 'Temperature',
+                label: 'Board temperature',
                 value: ble.temperature?.toStringAsFixed(1) ?? '--',
                 unit: '°C',
                 color: const Color(0xFFFFB74D),
                 onTap: ble.temperature == null
                     ? null
                     : () => _showMetricDetail(
-                        'Temperature',
+                        'Board temperature',
                         ble.temperature!.toStringAsFixed(1),
                         '°C',
                       ),
@@ -1254,7 +1262,47 @@ class _DeviceTileState extends State<_DeviceTile> {
     setState(() => _connecting = true);
 
     try {
-      await widget.ble.connectTo(widget.result.device);
+      String entered = '';
+      final key = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Pair Guardian Watch'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Enter the 64 hexadecimal characters from your private setup card. Leave blank to reuse a saved key.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  obscureText: true,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  maxLength: 64,
+                  decoration: const InputDecoration(labelText: 'Watch key'),
+                  onChanged: (v) => entered = v.trim(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, entered),
+              child: const Text('Verify'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || key == null) return;
+      await widget.ble.connectTo(
+        widget.result.device,
+        pairingKey: key.isEmpty ? null : key,
+      );
       if (!mounted) return;
 
       if (widget.ble.isConnected) {

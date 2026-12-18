@@ -190,6 +190,15 @@ Future<void> main() async {
   final insightProvider = InsightProvider(iapService);
   final bleProvider = BleProvider(insightProvider);
   final dashboardProvider = DashboardProvider();
+  var previousUid = authProvider.user?.uid;
+  authProvider.addListener(() {
+    final uid = authProvider.user?.uid;
+    if (previousUid == uid) return;
+    previousUid = uid;
+    bleProvider.resetAccount();
+    dashboardProvider.clear();
+    insightProvider.resetSession();
+  });
 
   // ── Launch ──────────────────────────────────────────────────────────────
 

@@ -7,7 +7,7 @@ class AppConstants {
   // ── App ──────────────────────────────────────────────────────────────────
 
   static const String appName = 'Guardian Watch';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.0';
 
   // ── Environment / API ────────────────────────────────────────────────────
   //
@@ -30,8 +30,7 @@ class AppConstants {
 
   static const String googleClientId = String.fromEnvironment(
     'GOOGLE_CLIENT_ID',
-    defaultValue:
-        '121147775704-9q0f0i9v2bnjk7me0ahhrb5sop25k872.apps.googleusercontent.com',
+    defaultValue: '',
   );
 
   /// OAuth server client ID — REQUIRED for FastAPI to verify Firebase
@@ -206,6 +205,7 @@ class BleConstants {
 
   // ── Device Service (identity + secure pairing) ───────────────────────────
 
+  static const String vitalsUuid = '8E4A0C10-1111-4A01-9C11-000000000004';
   static const String deviceIdCharUuid = '8E4A0C10-1111-4A01-9C11-000000000001';
   static const String authChallengeCharUuid =
       '8E4A0C10-1111-4A01-9C11-000000000002';
@@ -251,12 +251,12 @@ class BleConstants {
 
   // ── Quality Flags (bitmask stored in TelemetryPacket.flags) ──────────────
 
-  static const int qualityFlagContactOk = 1 << 0;
-  static const int qualityFlagMotionLow = 1 << 1;
-  static const int qualityFlagLeadOff = 1 << 2;
-  static const int qualityFlagCalibrated = 1 << 3;
-  static const int qualityFlagCharging = 1 << 4;
-  static const int qualityFlagFault = 1 << 5;
+  static const int qualityOk = 1;
+  static const int qualityMotion = 2;
+  static const int qualityLowContact = 4;
+  static const int qualityLeadOff = 8;
+  static const int qualitySaturated = 16;
+  static const int qualityLowAmplitude = 32;
 
   // ── Quality Thresholds ───────────────────────────────────────────────────
 

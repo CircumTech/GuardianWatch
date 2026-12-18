@@ -28,6 +28,7 @@ import 'package:in_app_purchase/in_app_purchase.dart' show ProductDetails;
 import '../models/health_metrics.dart';
 import '../models/insight.dart';
 import '../services/api_service.dart';
+import '../services/cloud_consent.dart';
 import '../services/iap_service.dart';
 import '../services/insight_model_service.dart';
 
@@ -109,22 +110,8 @@ class InsightProvider extends ChangeNotifier {
   Future<void> _initialize() async {
     if (_initialized) return;
 
-    try {
-      await _modelService.loadModels();
-      _modelsReady = _modelService.modelsLoaded;
-
-      if (!_modelsReady) {
-        debugPrint(
-          'Guardian insight provider initialized without a loaded ML model. '
-          'Rhythm screening will fall back to the RR-irregularity heuristic.',
-        );
-      }
-    } catch (e, stack) {
-      debugPrint('Guardian insight model initialization failed: $e');
-      debugPrintStack(stackTrace: stack);
-      _modelsReady = false;
-    }
-
+    // No validated ECG model for the Rev05 hardware.
+    _modelsReady = false;
     // Watch premium state so we can refresh insights when entitlement changes.
     _premiumSubscription = _iap.premiumStream.listen(
       (_) {
@@ -248,7 +235,7 @@ class InsightProvider extends ChangeNotifier {
 
   void _updateRealtimeMetricsInternal() {
     _currentHRV = _modelService.computeHRV();
-    _currentOxygenTrend = _modelService.computeOxygenDesaturationTrend();
+    _currentOxygenTrend = null; // No calibrated overnight stream on this board.
     _currentTemperatureDeviation = _modelService.computeTemperatureDeviation();
     _currentHrElevation = _modelService.computeHeartRateElevationIndicator();
   }
@@ -265,7 +252,10 @@ class InsightProvider extends ChangeNotifier {
     _safeNotify();
 
     try {
+      final uid = CloudConsent.account;
+      if (!await CloudConsent.allows(uid)) return;
       final remote = await _api.fetchInsights();
+      if (uid != CloudConsent.account) return;
       if (_disposed) return;
 
       _insights = _deduplicate(remote);
@@ -408,34 +398,24 @@ class InsightProvider extends ChangeNotifier {
       // ── HR-elevation indicator (FREE) ──────────────────────────────────
 
       final hrElev = _currentHrElevation;
-      if (hrElev != null) {
+      if (hrElev != null && hrElev.restingHrTrend.isNotEmpty) {
         generated.add(
           Insight(
-            id: '${now.microsecondsSinceEpoch}_hr_elevation',
-            title: 'Recovery & Heart-Rate Elevation',
-            summary: 'Current readiness: ${hrElev.readiness}.',
-            detail:
-                'Elevation score: '
-                '${hrElev.fatigueScore.toStringAsFixed(1)}/100\n\n'
-                'Recent heart-rate trend: '
-                '${hrElev.restingHrTrend}.\n\n'
-                'This is based on resting heart-rate trend only, '
-                'not a multimodal fatigue measurement.',
-            severity: hrElev.fatigueScore >= 70
-                ? InsightSeverity.warning
-                : hrElev.fatigueScore >= 40
-                ? InsightSeverity.caution
-                : InsightSeverity.normal,
+            id: '${now.microsecondsSinceEpoch}_pulse',
+            title: 'Ten-minute pulse comparison',
+            summary: hrElev.restingHrTrend,
+            detail: 'The first and second five-minute blocks each show the median of five one-minute medians. Each minute needs at least ten readings. Pulse alone cannot establish fatigue or readiness to exercise.',
+            severity: InsightSeverity.normal,
             isPremium: false,
             generatedAt: now,
             recommendation: hrElev.recommendation,
           ),
         );
       }
-
-      // NOTE: no automatic rhythm insight is generated here.
-      // Rhythm screening requires an explicit ECG session segment
-      // through analyzeEcgRhythm().
+      if (generated.isEmpty) {
+        _error = 'Collect ten complete minutes with at least ten pulse readings each.';
+        return;
+      }
 
       if (generated.isNotEmpty && !_disposed) {
         _insights = [...generated, ..._insights];
@@ -444,7 +424,8 @@ class InsightProvider extends ChangeNotifier {
 
         // Best-effort backend persistence.
         try {
-          await _api.saveInsights(generated);
+          if (await CloudConsent.allows(CloudConsent.account))
+            await _api.saveInsights(generated);
         } catch (e) {
           debugPrint('Failed to save generated Guardian insights: $e');
         }
@@ -483,70 +464,9 @@ class InsightProvider extends ChangeNotifier {
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<void> analyzeEcgRhythm(List<double> ecgSegment) async {
-    if (_disposed || ecgSegment.isEmpty) return;
-
-    _error = null;
-    _safeNotify();
-
-    try {
-      final result = await _modelService.computeRhythmIrregularityIndicator(
-        ecgSegment,
-      );
-
-      if (_disposed) return;
-
-      _currentRhythm = result;
-
-      // No alert unless the screening threshold was crossed.
-      if (!result.isSuspected) {
-        _safeNotify();
-        return;
-      }
-
-      final now = DateTime.now();
-
-      final insight = Insight(
-        id: '${now.microsecondsSinceEpoch}_rhythm',
-        title: 'Irregular Rhythm Pattern',
-        summary:
-            'The analysed ECG segment contains an irregular pattern that '
-            'may warrant medical review.',
-        detail:
-            'Guardian Watch identified an irregular rhythm pattern in '
-            'the analysed ECG segment.\n\n'
-            'This is a screening/engineering indicator, not a diagnosis '
-            'of atrial fibrillation. Other rhythm conditions, noise, poor '
-            'electrode contact and signal artifacts can affect the result.',
-        severity: InsightSeverity.warning,
-        isPremium: true,
-        generatedAt: now,
-        recommendation:
-            'If you have symptoms or repeated irregular-rhythm results, '
-            'seek evaluation from a qualified healthcare professional.',
-      );
-
-      _insights.insert(0, insight);
-      _insights = _deduplicate(_insights);
-      _safeNotify();
-
-      try {
-        await _api.saveInsights(<Insight>[insight]);
-      } catch (e) {
-        debugPrint('Failed to save rhythm insight: $e');
-      }
-    } catch (e, stack) {
-      debugPrint('Guardian rhythm analysis failed: $e');
-      debugPrintStack(stackTrace: stack);
-      if (!_disposed) {
-        _error = _friendlyError(e);
-        _safeNotify();
-      }
-    }
+    if (!_disposed)
+      _setError('Rhythm analysis is unavailable on this hardware.');
   }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // Purchases
-  // ══════════════════════════════════════════════════════════════════════════
 
   Future<bool> purchase(String productId) async {
     if (_disposed) return false;

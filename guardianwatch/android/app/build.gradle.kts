@@ -18,10 +18,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.circum.guardianwatch"
@@ -34,12 +30,16 @@ android {
         multiDexEnabled = true
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    // Without signing credentials Gradle produces unsigned release artifacts.
+    val storePath = System.getenv("GW_KEYSTORE")
+    if (!storePath.isNullOrBlank()) {
+        val releaseKey = signingConfigs.create("guardianRelease") {
+            storeFile = file(storePath)
+            storePassword = requireNotNull(System.getenv("GW_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("GW_KEY_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("GW_KEY_PASSWORD"))
         }
+        buildTypes.getByName("release").signingConfig = releaseKey
     }
 }
 
@@ -55,15 +55,4 @@ flutter {
 
 dependencies {    
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
-    // Import the Firebase BoM
-    implementation(platform("com.google.firebase:firebase-bom:34.15.0"))
-
-
-    // TODO: Add the dependencies for Firebase products you want to use
-    // When using the BoM, don't specify versions in Firebase dependencies
-    implementation("com.google.firebase:firebase-analytics")
-
-
-    // Add the dependencies for any other desired Firebase products
-    // https://firebase.google.com/docs/android/setup#available-libraries
 }

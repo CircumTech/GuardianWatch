@@ -20,6 +20,9 @@
 //   The provider does not own theme — that is ThemeProvider's job.
 //
 import 'dart:async';
+
+import '../services/cloud_consent.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -107,7 +110,7 @@ class SettingsProvider extends ChangeNotifier {
   AlertThresholds _thresholds = AlertThresholds.defaults;
 
   bool _healthExportEnabled = false;
-  bool _cloudSyncEnabled = true;
+  bool _cloudSyncEnabled = false;
   int _retentionDays = 90;
 
   bool _initialized = false;
@@ -168,10 +171,9 @@ class SettingsProvider extends ChangeNotifier {
       );
 
       _healthExportEnabled =
-          prefs.getBool(AppConstants.keyHealthOptIn) ?? false;
+          prefs.getBool(HealthExportService.consentKey) ?? false;
 
-      _cloudSyncEnabled =
-          prefs.getBool(AppConstants.keyCloudSyncEnabled) ?? true;
+      _cloudSyncEnabled = await CloudConsent.allows(CloudConsent.account);
 
       _retentionDays = prefs.getInt(AppConstants.keyRetentionDays) ?? 90;
 
@@ -339,12 +341,12 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setCloudSyncEnabled(bool enabled) async {
     if (_disposed || _cloudSyncEnabled == enabled) return;
 
-    _cloudSyncEnabled = enabled;
-    _safeNotify();
-
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(AppConstants.keyCloudSyncEnabled, enabled);
+      final uid = CloudConsent.account;
+      if (uid == null) return;
+      await CloudConsent.set(uid, enabled);
+      _cloudSyncEnabled = enabled;
+      _safeNotify();
     } catch (e, stack) {
       debugPrint('Guardian settings persist failed: $e');
       debugPrintStack(stackTrace: stack);
@@ -387,7 +389,7 @@ class SettingsProvider extends ChangeNotifier {
     if (_disposed) return;
     _thresholds = AlertThresholds.defaults;
     _healthExportEnabled = false;
-    _cloudSyncEnabled = true;
+    _cloudSyncEnabled = false;
     _retentionDays = 90;
     _safeNotify();
   }

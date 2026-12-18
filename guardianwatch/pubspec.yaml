@@ -4,7 +4,7 @@ description: "Guardian Watch wearable health and fitness platform."
 
 publish_to: "none"
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.12.0
@@ -12,6 +12,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
+  flutter_native_splash: ^2.4.8
+  crypto: ^3.0.7
 
   # UI / Flutter
   cupertino_icons: ^1.0.8
@@ -68,7 +71,6 @@ dev_dependencies:
 
   flutter_lints: ^6.0.0
 
-  flutter_native_splash: ^2.4.8
   flutter_launcher_icons: ^0.14.4
 
 flutter:

@@ -19,6 +19,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'cloud_consent.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:health/health.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,7 +58,8 @@ enum HealthIntegrationStatus {
 class HealthExportService {
   HealthExportService({Health? health}) : _health = health ?? Health();
 
-  static final HealthExportService _shared = HealthExportService._createShared();
+  static final HealthExportService _shared =
+      HealthExportService._createShared();
 
   factory HealthExportService.shared() => _shared;
 
@@ -65,6 +68,8 @@ class HealthExportService {
   final Health _health;
 
   HealthIntegrationStatus _status = HealthIntegrationStatus.unknown;
+  static String get consentKey =>
+      '${AppConstants.keyHealthOptIn}.${CloudConsent.account ?? "signed_out"}';
   bool _exportEnabled = false;
   bool _initialized = false;
   bool _platformSupported = true;
@@ -90,7 +95,6 @@ class HealthExportService {
   static const List<HealthDataType> _supportedTypes = [
     HealthDataType.HEART_RATE,
     HealthDataType.BLOOD_OXYGEN,
-    HealthDataType.BODY_TEMPERATURE,
   ];
 
   /// Point-measurement window. The platform stores some data types as
@@ -156,7 +160,7 @@ class HealthExportService {
 
       // 4. Load the user preference.
       final prefs = await SharedPreferences.getInstance();
-      _exportEnabled = prefs.getBool(AppConstants.keyHealthOptIn) ?? false;
+      _exportEnabled = prefs.getBool(consentKey) ?? false;
 
       if (!_exportEnabled) {
         _status = HealthIntegrationStatus.disabled;
@@ -185,7 +189,13 @@ class HealthExportService {
       // hasPermissions returns null on some platforms if the store is
       // missing entirely. On Android this is a strong signal that
       // Health Connect is not installed.
-      final result = await _health.hasPermissions(_supportedTypes);
+      final result = await _health.hasPermissions(
+        _supportedTypes,
+        permissions: List.filled(
+          _supportedTypes.length,
+          HealthDataAccess.WRITE,
+        ),
+      );
       if (result == null) return false;
 
       // HealthKit on iOS is always present. Health Connect on Android
@@ -205,7 +215,7 @@ class HealthExportService {
   /// the returned Future as a bool.
   Future<bool> checkOptedIn() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(AppConstants.keyHealthOptIn) ?? false;
+    return prefs.getBool(consentKey) ?? false;
   }
 
   /// Enables or disables export.
@@ -217,7 +227,8 @@ class HealthExportService {
     if (!_initialized) await init();
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.keyHealthOptIn, enabled);
+    if (CloudConsent.account == null) return HealthIntegrationStatus.disabled;
+    await prefs.setBool(consentKey, enabled);
     _exportEnabled = enabled;
 
     if (!enabled) {
@@ -254,7 +265,13 @@ class HealthExportService {
   /// Checks whether permission was already granted, without prompting.
   Future<bool> _checkGranted() async {
     try {
-      final result = await _health.hasPermissions(_supportedTypes);
+      final result = await _health.hasPermissions(
+        _supportedTypes,
+        permissions: List.filled(
+          _supportedTypes.length,
+          HealthDataAccess.WRITE,
+        ),
+      );
       return result == true;
     } catch (e) {
       debugPrint('Health permission check failed: $e');
@@ -354,7 +371,7 @@ class HealthExportService {
   Future<bool> _isWritable() async {
     if (!_initialized) await init();
     if (!_platformSupported) return false;
-    if (!_exportEnabled) return false;
+    if (CloudConsent.account == null || !await checkOptedIn()) return false;
 
     if (_status == HealthIntegrationStatus.authorized) return true;
 
@@ -436,14 +453,8 @@ class HealthExportService {
   // ─────────────────────────────────────────────────────────────────────────
 
   Future<bool> exportTemperature(double celsius, DateTime timestamp) async {
-    if (!celsius.isFinite || celsius < 0 || celsius > 60) return false;
-
-    return _writeOne(
-      value: celsius,
-      type: HealthDataType.BODY_TEMPERATURE,
-      startTime: timestamp.subtract(_pointWindow),
-      endTime: timestamp,
-    );
+    // Rev05 sensor is inside the case.
+    return false;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -494,7 +505,7 @@ class HealthExportService {
   /// Call this on sign-out if the app is used by more than one user.
   Future<void> clearOptIn() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConstants.keyHealthOptIn);
+    await prefs.remove(consentKey);
 
     _exportEnabled = false;
     _permissionDeniedThisSession = false;
