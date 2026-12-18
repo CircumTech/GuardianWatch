@@ -1,3 +1,4 @@
+#include "esp_check.h"
 #include "max30101.h"
 #include "board.h"
 #include "esp_log.h"
@@ -56,14 +57,14 @@ esp_err_t max30101_init(void)
     wr(REG_MODE_CONFIG, 0x40);
     vTaskDelay(pdMS_TO_TICKS(10));
 
-    /* FIFO: 4-sample average, roll-over on, almost-full at 17 */
-    wr(REG_FIFO_CONFIG, 0x4F);
+    /* FIFO: no averaging, roll-over on, almost-full at 17 */
+    ESP_RETURN_ON_ERROR(wr(REG_FIFO_CONFIG, 0x1F), TAG, "FIFO config");
 
     /* Mode: SpO2 (Red + IR) */
     wr(REG_MODE_CONFIG, MAX30101_MODE_SPO2);
 
     /* SpO2 config: 50 Hz sample rate, 411 us pulse width, 4096 nA range */
-    wr(REG_SPO2_CONFIG, 0x27);
+    ESP_RETURN_ON_ERROR(wr(REG_SPO2_CONFIG, 0x23), TAG, "50 Hz config");
 
     /* LED currents ~6 mA each */
     wr(REG_LED1_PA, 0x24);
@@ -122,7 +123,6 @@ esp_err_t max30101_read_fifo(max30101_sample_t *out)
     out->hr_valid   = 0;
     out->spo2_valid = 0;
 
-    /* Advance read pointer */
-    wr(REG_FIFO_RD_PTR, (rdp + 1) % 32);
+    /* The device advances the read pointer when FIFO_DATA is read. */
     return ESP_OK;
 }

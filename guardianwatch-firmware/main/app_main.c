@@ -2,6 +2,7 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "freertos/event_groups.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -37,7 +38,8 @@ typedef enum {
     APP_FAULT,
 } app_state_t;
 
-static app_state_t s_state = APP_BOOT;
+static QueueHandle_t s_packets;
+static volatile app_state_t s_state = APP_BOOT;
 static EventGroupHandle_t s_evt;
 
 #define EVT_BLE_CONNECTED    BIT0
@@ -108,30 +110,53 @@ static void sensor_task(void *arg)
     while (1) {
         vTaskDelayUntil(&last, period);
 
-        if (s_state != APP_SESSION_ACTIVE && s_state != APP_CONNECTED) {
-            static uint32_t idle_div = 0;
-            if (++idle_div % 50 != 0) continue;
-        }
-
+        static unsigned ticks;
+        static bool collecting;
+        static int64_t last_sample;
         max30101_sample_t ppg;
-        if (max30101_read_fifo(&ppg) == ESP_OK) {
-            data_manager_push_ppg(&ppg);
-        }
-
         lis2dw12_sample_t acc;
-        if (lis2dw12_read(&acc) == ESP_OK) {
-            data_manager_push_motion(&acc);
+        /* Keep draining the optical FIFO so idle samples never enter
+         * the next session. Only this task owns the processing buffers. */
+        esp_err_t got = max30101_read_fifo(&ppg);
+        if (!ble_manager_is_authed()) {
+            collecting = false;
+            ticks = 0;
+            continue;
+        }
+        if (!collecting) {
+            signal_processing_init();
+            collecting = true;
+            last_sample = 0;
+        }
+        const int64_t now = esp_timer_get_time();
+        if (last_sample && now-last_sample > 60000) {
+            signal_processing_init();
+            last_sample = 0;
+        }
+        if (got == ESP_OK && lis2dw12_read(&acc) == ESP_OK) {
+            last_sample = now;
+            signal_processing_push_ppg(&ppg);
+            signal_processing_push_motion(&acc);
+        } else if (got != ESP_ERR_NOT_FOUND) {
+            signal_processing_init();
+        }
+        if (++ticks >= 50) {
+            ticks = 0;
+            signal_processing_tick();
+            telemetry_packet_t pkt;
+            if (signal_processing_get_telemetry(&pkt) == ESP_OK)
+                xQueueOverwrite(s_packets, &pkt);
         }
 
-        static uint32_t temp_div = 0;
+        static uint32_t temp_div = 1499;
         if (++temp_div % 1500 == 0) {
             float t;
             if (max30205_read_temp(&t) == ESP_OK) {
-                data_manager_push_temp(t);
+                signal_processing_push_temp(t);
             }
         }
 
-        static uint32_t gauge_div = 0;
+        static uint32_t gauge_div = 2999;
         if (++gauge_div % 3000 == 0) {
             max17048_sample_t g;
             if (max17048_read(&g) == ESP_OK) {
@@ -146,19 +171,12 @@ static void sensor_task(void *arg)
 static void processing_task(void *arg)
 {
     while (1) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-
-        signal_processing_tick();
-
-        if (s_state == APP_CONNECTED || s_state == APP_SESSION_ACTIVE) {
-            telemetry_packet_t pkt;
-            if (signal_processing_get_telemetry(&pkt) == ESP_OK) {
-                ble_manager_notify_telemetry(&pkt);
-                float soc = power_manager_soc();
-                if (soc >= 0 && soc <= 100) ble_manager_notify_battery((uint8_t)soc);
-                data_manager_push_telemetry(&pkt);
-            }
-        }
+        telemetry_packet_t pkt;
+        if (xQueueReceive(s_packets, &pkt, portMAX_DELAY) != pdTRUE ||
+            !ble_manager_is_authed()) continue;
+        ble_manager_notify_telemetry(&pkt);
+        float soc = power_manager_soc();
+        if (soc >= 0 && soc <= 100) ble_manager_notify_battery((uint8_t)soc);
     }
 }
 
@@ -269,6 +287,8 @@ void app_main(void)
     ESP_ERROR_CHECK(power_manager_register_button_cb(on_button_long_press));
     ESP_ERROR_CHECK(power_manager_register_low_battery_cb(on_low_battery));
 
+    s_packets = xQueueCreate(1, sizeof(telemetry_packet_t));
+    ESP_ERROR_CHECK(s_packets ? ESP_OK : ESP_ERR_NO_MEM);
     xTaskCreate(state_task,      "state",      4096, NULL, 5, NULL);
     xTaskCreate(sensor_task,     "sensor",     4096, NULL, 6, NULL);
     xTaskCreate(processing_task, "processing", 4096, NULL, 4, NULL);

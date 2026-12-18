@@ -91,6 +91,7 @@ class ReadingsUploadRequest(BaseModel):
 
 class ReadingsUploadResponse(BaseModel):
     accepted: int
+    acknowledged: int = 0
 
 
 class HealthRecordOut(BaseModel):

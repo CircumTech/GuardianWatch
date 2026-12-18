@@ -40,7 +40,13 @@ async def upload_readings(
         return ReadingsUploadResponse(accepted=0)
 
     accepted = await reading_service.ingest_readings(db, user.id, readings)
-    return ReadingsUploadResponse(accepted=accepted)
+    # A retry after a lost response may insert zero new rows. Confirm
+    # ownership of previously committed IDs before clearing the phone queue.
+    ids = {r.id for r in readings if r.id}
+    acknowledged = accepted
+    if len(ids) == len(readings) and accepted != len(readings):
+        acknowledged = await reading_service.count_owned(db, user.id, ids)
+    return ReadingsUploadResponse(accepted=accepted, acknowledged=acknowledged)
 
 
 @router.get("", response_model=list[HealthRecordOut])

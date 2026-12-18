@@ -1,3 +1,4 @@
+#include "pulse.h"
 #include "signal_processing.h"
 #include "signal_quality.h"
 #include "esp_log.h"
@@ -26,33 +27,20 @@ static int      s_mot_count = 0;
  * Latest computed values
  * ------------------------------------------------------------------ */
 static float    s_hr_bpm        = 0.0f;
-static float    s_spo2          = 0.0f;
 static float    s_temp_c        = 0.0f;
 static float    s_motion_rms    = 0.0f;
 static uint8_t  s_quality_score = 0;
 static uint16_t s_quality_flags = 0;
 
 /* ------------------------------------------------------------------
- * Peak detection tuning
+ * Window lifecycle
  * ------------------------------------------------------------------ */
-#define HR_MIN_BPM      30.0f
-#define HR_MAX_BPM      220.0f
-#define PPG_SAMPLE_HZ   50.0f
-
-/* SpO2 placeholder calibration. MUST be replaced with a validated
- * curve before any customer-facing number is shown. */
-#define SPO2_CAL_A      110.0f
-#define SPO2_CAL_B     (-25.0f)
-#define SPO2_MIN        70.0f
-#define SPO2_MAX       100.0f
-
-/* ------------------------------------------------------------------ */
-
 esp_err_t signal_processing_init(void)
 {
     memset(s_red,    0, sizeof(s_red));
     memset(s_ir,     0, sizeof(s_ir));
     memset(s_motion, 0, sizeof(s_motion));
+    s_temp_c = s_hr_bpm = 0;
     s_ppg_idx = s_ppg_count = 0;
     s_mot_idx = s_mot_count = 0;
     ESP_LOGI(TAG, "Signal processing init");
@@ -98,108 +86,18 @@ static float compute_motion_rms(void)
     return sqrtf(sum / (float)s_mot_count);
 }
 
-/* ------------------------------------------------------------------
- * Heart rate estimation via simple peak detection on the IR channel.
- *
- * This is a baseline detector for bring-up. Production will replace it
- * with an adaptive threshold + IBI plausibility gate, verified against
- * an annotated reference dataset.
- * ------------------------------------------------------------------ */
-static float estimate_hr(void)
-{
-    if (s_ppg_count < PPG_WIN_SIZE) return 0.0f;
-
-    /* Detrend: subtract mean of the IR channel */
-    float mean = 0.0f;
-    for (int i = 0; i < PPG_WIN_SIZE; i++) mean += (float)s_ir[i];
-    mean /= (float)PPG_WIN_SIZE;
-
-    /* Count local maxima above the mean */
-    int peaks      = 0;
-    int first_peak = 0;
-    int last_peak  = 0;
-
-    for (int i = 1; i < PPG_WIN_SIZE - 1; i++) {
-        float prev = (float)s_ir[i - 1] - mean;
-        float cur  = (float)s_ir[i]     - mean;
-        float next = (float)s_ir[i + 1] - mean;
-
-        if (cur > prev && cur > next && cur > 0.0f) {
-            if (peaks == 0) first_peak = i;
-            last_peak = i;
-            peaks++;
-        }
-    }
-
-    if (peaks < 2) return 0.0f;
-
-    float duration_s = (float)(last_peak - first_peak) / PPG_SAMPLE_HZ;
-    if (duration_s <= 0.0f) return 0.0f;
-
-    float hr_bpm = 60.0f * (float)(peaks - 1) / duration_s;
-    if (hr_bpm < HR_MIN_BPM || hr_bpm > HR_MAX_BPM) return 0.0f;
-
-    return hr_bpm;
-}
-
-/* ------------------------------------------------------------------
- * SpO2 estimation via ratio-of-ratios:
- *   R = (AC_red / DC_red) / (AC_ir / DC_ir)
- *   SpO2 = A * R + B   (placeholder ??? replace with validated curve)
- * ------------------------------------------------------------------ */
-static float estimate_spo2(void)
-{
-    if (s_ppg_count < PPG_WIN_SIZE) return 0.0f;
-
-    /* DC = mean of each channel */
-    float red_dc = 0.0f, ir_dc = 0.0f;
-    for (int i = 0; i < PPG_WIN_SIZE; i++) {
-        red_dc += (float)s_red[i];
-        ir_dc  += (float)s_ir[i];
-    }
-    red_dc /= (float)PPG_WIN_SIZE;
-    ir_dc  /= (float)PPG_WIN_SIZE;
-
-    /* AC = mean absolute deviation from DC */
-    float red_ac = 0.0f, ir_ac = 0.0f;
-    for (int i = 0; i < PPG_WIN_SIZE; i++) {
-        red_ac += fabsf((float)s_red[i] - red_dc);
-        ir_ac  += fabsf((float)s_ir[i]  - ir_dc);
-    }
-    red_ac /= (float)PPG_WIN_SIZE;
-    ir_ac  /= (float)PPG_WIN_SIZE;
-
-    /* Guard against divide-by-zero */
-    if (red_dc < 1.0f || ir_dc < 1.0f || ir_ac < 1.0f) return 0.0f;
-
-    float R = (red_ac / red_dc) / (ir_ac / ir_dc);
-    float spo2 = SPO2_CAL_A + SPO2_CAL_B * R;
-
-    if (spo2 < SPO2_MIN) spo2 = SPO2_MIN;
-    if (spo2 > SPO2_MAX) spo2 = SPO2_MAX;
-    return spo2;
-}
-
-/* ------------------------------------------------------------------
- * Tick ??? recompute everything once per second
- * ------------------------------------------------------------------ */
 void signal_processing_tick(void)
 {
     s_motion_rms = compute_motion_rms();
 
-    /* Quality is evaluated on the current PPG window */
-    uint32_t latest_red = s_red[s_ppg_idx];
-    uint32_t latest_ir  = s_ir [s_ppg_idx];
-
-    quality_report_t q = signal_quality_evaluate_ppg(latest_red,
-                                                     latest_ir,
-                                                     s_motion_rms,
-                                                     0.0f); /* internal board sensor */
-    s_quality_flags = q.flags;
-    s_quality_score = q.score;
-
-    s_hr_bpm = estimate_hr();
-    s_spo2   = estimate_spo2();
+    int latest = (s_ppg_idx + PPG_WIN_SIZE - 1) % PPG_WIN_SIZE;
+    quality_report_t q = signal_quality_evaluate_ppg(
+        s_red[latest], s_ir[latest], s_motion_rms, 0.0f);
+    s_hr_bpm = s_ppg_count == PPG_WIN_SIZE && s_mot_count == MOT_WIN_SIZE &&
+               q.flags == QUALITY_OK ? gw_pulse(s_ir, s_ppg_idx) : 0;
+    s_quality_flags = s_hr_bpm > 0 ? QUALITY_OK :
+        (q.flags == QUALITY_OK ? QUALITY_LOW_AMPLITUDE : q.flags);
+    s_quality_score = s_hr_bpm > 0 ? q.score : 0;
 }
 
 /* ------------------------------------------------------------------
@@ -218,8 +116,10 @@ esp_err_t signal_processing_get_telemetry(telemetry_packet_t *out)
 
     out->flags            = s_quality_flags;
     out->hr_bpm_x10       = (uint16_t)(s_hr_bpm * 10.0f);
-    out->spo2_x10         = (uint16_t)(s_spo2   * 10.0f);
-    out->temp_c_x100      = (uint16_t)(s_temp_c * 100.0f);
+    /* No validated oxygen calibration for this optical stack. */
+    out->spo2_x10 = 0;
+    out->temp_c_x100 = (s_temp_c > 0 && s_temp_c <= 60)
+        ? (uint16_t)(s_temp_c * 100.0f) : 0;
     out->motion_rms_x1000 = (uint16_t)(s_motion_rms * 1000.0f);
     out->quality_score    = s_quality_score;
     _Static_assert(sizeof(*out) == 34, "Unexpected v1 telemetry size");
